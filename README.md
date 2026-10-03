@@ -157,4 +157,4 @@ python scripts/benchmark.py  # throughput check
 ## License
 
 Apache-2.0. Developed by the Multi-omics Network Analytics (MoNA) group, DTU Health Tech, as
-the graph-building core of [OttoKG](https://github.com/MoNA-group/OttoKG).
+the graph-building core of [OttoKG]([https://github.com/MoNA-group/OttoKG](https://github.com/Multiomics-Analytics-Group/OttoKG)).
