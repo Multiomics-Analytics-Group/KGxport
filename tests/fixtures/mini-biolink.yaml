@@ -1,0 +1,109 @@
+id: https://w3id.org/biolink/biolink-model
+name: mini-biolink
+version: 9.9.9
+types:
+  float type:
+    typeof: float
+  score type:
+    typeof: float type
+classes:
+  entity:
+    description: root
+  named thing:
+    is_a: entity
+  biological entity:
+    is_a: named thing
+  chemical or drug or treatment:
+    mixin: true
+  chemical entity:
+    is_a: named thing
+    mixins:
+      - chemical or drug or treatment
+    id_prefixes: [CHEBI, PUBCHEM.COMPOUND]
+  drug:
+    is_a: chemical entity
+    id_prefixes: [CHEBI, DRUGBANK]
+  disease or phenotypic feature:
+    is_a: biological entity
+  disease:
+    is_a: disease or phenotypic feature
+    id_prefixes: [MONDO, DOID]
+  phenotypic feature:
+    is_a: disease or phenotypic feature
+    id_prefixes: [HP]
+  gene:
+    is_a: biological entity
+    id_prefixes: [NCBIGene, HGNC]
+  old thing:
+    is_a: named thing
+    deprecated: true
+  abstract thing:
+    is_a: named thing
+    abstract: true
+  gene or disease:
+    union_of: [gene, disease]
+  association:
+    is_a: entity
+slots:
+  related to:
+    domain: named thing
+    range: named thing
+    multivalued: true
+    annotations:
+      canonical_predicate: true
+  related to at instance level:
+    is_a: related to
+    abstract: true
+  affects:
+    is_a: related to at instance level
+    annotations:
+      canonical_predicate: true
+  affected by:
+    is_a: related to at instance level
+    inverse: affects
+  treats:
+    is_a: affects
+    mixin: true
+    domain: chemical or drug or treatment
+    range: disease or phenotypic feature
+    annotations:
+      canonical_predicate: true
+  causes:
+    is_a: affects
+  gene associated with condition:
+    is_a: related to
+    domain: gene
+    range: disease or phenotypic feature
+  old predicate:
+    is_a: related to
+    deprecated: 'true'
+  union target:
+    is_a: related to
+    range: gene or disease
+  association slot:
+    domain: association
+  negated:
+    is_a: association slot
+    range: boolean
+  publications:
+    is_a: association slot
+    multivalued: true
+  score:
+    is_a: association slot
+    range: score type
+  count:
+    is_a: association slot
+    range: integer
+  knowledge level:
+    is_a: association slot
+    range: KnowledgeLevelEnum
+  qualifier:
+    is_a: association slot
+  species context qualifier:
+    is_a: qualifier
+    range: named thing
+enums:
+  KnowledgeLevelEnum:
+    permissible_values:
+      knowledge_assertion: {}
+      prediction: {}

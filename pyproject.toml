@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kgxport"
+dynamic = ["version"]
+description = "Build KGX knowledge graphs, validate them against Biolink (soft enforcement), and bulk-load them into Neo4j, Memgraph or FalkorDB"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Multi-omics Network Analytics (MoNA) group, DTU Health Tech" }]
+keywords = ["knowledge graph", "KGX", "Biolink", "Neo4j", "Memgraph", "FalkorDB", "bioinformatics"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "Topic :: Database",
+]
+# The core (build, validate, merge, CSV/script export) needs only PyYAML, to compile Biolink
+# Model YAML into a profile. Everything heavy is an optional extra.
+dependencies = ["pyyaml>=6.0"]
+
+[project.optional-dependencies]
+neo4j = ["neo4j>=5.20"]
+memgraph = ["neo4j>=5.20"]          # Memgraph speaks Bolt; the official driver is used
+falkordb = ["falkordb>=1.0", "falkordb-bulk-loader>=1.0"]
+kgx = ["kgx>=2.7"]                  # optional full-conformance audit
+arrow = ["pyarrow>=15"]             # Parquet inputs
+all = ["neo4j>=5.20", "falkordb>=1.0", "falkordb-bulk-loader>=1.0", "pyarrow>=15"]
+dev = ["pytest>=7.0", "pytest-cov>=4.0", "hypothesis>=6.0", "ruff>=0.4"]
+
+[project.scripts]
+kgxport = "kgxport.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/MoNA-group/kgxport"
+Issues = "https://github.com/MoNA-group/kgxport/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "kgxport._version.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+kgxport = ["data/biolink/*.json.gz", "py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not integration'"
+markers = [
+    "integration: needs a running database (set KGXPORT_TEST_NEO4J_URI / _MEMGRAPH_URI / _FALKORDB_URL)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E9", "F", "B"]
+ignore = ["B905"]
+
+[tool.coverage.run]
+source = ["kgxport"]
+branch = true
