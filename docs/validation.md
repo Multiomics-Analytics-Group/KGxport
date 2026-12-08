@@ -1,7 +1,9 @@
 # Validation reference
 
 `BiolinkValidator` annotates records. It never removes them unless you ask it to
-(`policy="drop"`).
+(`policy="drop"`). It validates against the Biolink Model, or against a custom graph data
+model loaded with `load_data_model`. The codes are the same for both; custom models add the
+codes listed in [data-models.md](data-models.md#what-is-checked).
 
 ## Annotations
 
@@ -30,9 +32,11 @@ e.g. `BiolinkValidator(severity={"invalid_curie_prefix": "error"})`.
 | `unknown_subject_category` / `unknown_object_category` | error | No category of the endpoint is a Biolink class, so domain/range can't be checked |
 | `domain_violation` | error | No subject category is (a descendant of) the predicate's domain |
 | `range_violation` | error | No object category is (a descendant of) the predicate's range |
+| `signature_violation` | error | Domain and range hold, but the (subject, object) pair matches none of the predicate's signatures (data models only) |
 | `invalid_qualifier` | warning | A `*_qualifier` property is not a Biolink qualifier slot |
-| `invalid_value` | warning | An enum-ranged property (`knowledge_level`, `agent_type`, …) has a value outside its enum |
-| `missing_required` | error | One of `subject`, `predicate`, `object`, `knowledge_level`, `agent_type`, `primary_knowledge_source` is missing (configurable) |
+| `invalid_value` | warning | An enum-ranged property (`knowledge_level`, `agent_type`, …, or a data-model property with `values`) has a value outside its enum |
+| `invalid_type` | warning | A property declared by the data model has a value of the wrong type (data models only) |
+| `missing_required` | error | One of `subject`, `predicate`, `object`, `knowledge_level`, `agent_type`, `primary_knowledge_source` is missing (configurable; only the first three under a data model), or a property the data model marks `required` is missing |
 
 ### Nodes
 
@@ -42,7 +46,7 @@ e.g. `BiolinkValidator(severity={"invalid_curie_prefix": "error"})`.
 | `abstract_category` | warning | Every category is abstract or a mixin |
 | `deprecated_category` | warning | A category is deprecated |
 | `invalid_curie_prefix` | warning | The id prefix is not in the categories' `id_prefixes` (inherited from ancestors when a class declares none; case-insensitive) |
-| `missing_required` | error | `id` or `category` missing |
+| `missing_required` | error | `id` or `category` missing, or a property the data model marks `required` is missing |
 
 ## Semantics
 
