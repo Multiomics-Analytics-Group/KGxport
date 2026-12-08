@@ -25,11 +25,16 @@ class Severity(str, Enum):
 
 
 class Violation(str, Enum):
-    """Biolink conformance problems detected on a node or an edge."""
+    """Conformance problems detected on a node or an edge.
+
+    The same codes are used whether records are checked against the Biolink Model or a
+    custom data model (:mod:`kgxport.datamodel`); "the model" below means either.
+    """
 
     # --- edges --------------------------------------------------------------
     UNKNOWN_PREDICATE = "unknown_predicate"
-    """The predicate is not a Biolink slot descending from ``related_to``."""
+    """The predicate is not a Biolink slot descending from ``related_to`` (or not an edge type
+    of the data model)."""
     ABSTRACT_PREDICATE = "abstract_predicate"
     """The predicate is marked ``abstract`` in Biolink (use a more specific child)."""
     DEPRECATED_PREDICATE = "deprecated_predicate"
@@ -41,22 +46,29 @@ class Violation(str, Enum):
     MISSING_OBJECT = "missing_object"
     """The object id is not among the graph's nodes."""
     UNKNOWN_SUBJECT_CATEGORY = "unknown_subject_category"
-    """No category of the subject node is a Biolink class, so the domain cannot be checked."""
+    """No category of the subject node is a class of the model, so the domain cannot be checked."""
     UNKNOWN_OBJECT_CATEGORY = "unknown_object_category"
-    """No category of the object node is a Biolink class, so the range cannot be checked."""
+    """No category of the object node is a class of the model, so the range cannot be checked."""
     DOMAIN_VIOLATION = "domain_violation"
     """No subject category is (a descendant of) the predicate's domain."""
     RANGE_VIOLATION = "range_violation"
     """No object category is (a descendant of) the predicate's range."""
+    SIGNATURE_VIOLATION = "signature_violation"
+    """Domain and range hold, but the (subject, object) pair matches none of the predicate's
+    signatures (data models declaring allowed class pairs per relationship type)."""
     INVALID_QUALIFIER = "invalid_qualifier"
     """A ``*_qualifier`` property is not a Biolink qualifier slot."""
     INVALID_VALUE = "invalid_value"
-    """An enumerated property (``knowledge_level``, ``agent_type``) has a value outside its enum."""
+    """An enumerated property (``knowledge_level``, ``agent_type``, or a data-model property
+    with ``values``) has a value outside its enum."""
+    INVALID_TYPE = "invalid_type"
+    """A property declared by the data model has a value of the wrong type (e.g. text in an
+    ``integer`` property)."""
     MISSING_REQUIRED = "missing_required"
-    """A KGX/Biolink-required property is absent."""
+    """A KGX/Biolink-required property, or one the data model marks ``required``, is absent."""
     # --- nodes --------------------------------------------------------------
     UNKNOWN_CATEGORY = "unknown_category"
-    """A node category is not a Biolink class."""
+    """A node category is not a Biolink class (or not a node type of the data model)."""
     ABSTRACT_CATEGORY = "abstract_category"
     """Every node category is abstract or a mixin (use a concrete class)."""
     DEPRECATED_CATEGORY = "deprecated_category"
@@ -81,8 +93,10 @@ DEFAULT_SEVERITY: Dict[Violation, Severity] = {
     Violation.UNKNOWN_OBJECT_CATEGORY: Severity.ERROR,
     Violation.DOMAIN_VIOLATION: Severity.ERROR,
     Violation.RANGE_VIOLATION: Severity.ERROR,
+    Violation.SIGNATURE_VIOLATION: Severity.ERROR,
     Violation.INVALID_QUALIFIER: Severity.WARNING,
     Violation.INVALID_VALUE: Severity.WARNING,
+    Violation.INVALID_TYPE: Severity.WARNING,
     Violation.MISSING_REQUIRED: Severity.ERROR,
     Violation.UNKNOWN_CATEGORY: Severity.ERROR,
     Violation.ABSTRACT_CATEGORY: Severity.WARNING,
