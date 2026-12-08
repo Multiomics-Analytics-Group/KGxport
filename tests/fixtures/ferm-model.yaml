@@ -1,0 +1,57 @@
+# A small custom graph data model (OttoKG schema format) for the data-model tests.
+name: Fermentation KG
+version: "0.1"
+namespace: ferm
+domain: food fermentation              # OttoKG-only field: accepted and ignored by kgxport
+fallback_predicates: [associated_with]  # OttoKG-only field
+
+node_types:
+  Microorganism:
+    id_prefixes: [NCBITaxon]
+    properties:
+      gram_stain: {type: string, values: [positive, negative]}
+  Strain:
+    parents: [Microorganism]
+    properties:
+      culture_collection_id: {type: string, required: true}
+  Metabolite:
+    id_prefixes: [CHEBI]
+    properties: {molecular_weight: float}
+  Acid:
+    parents: [Metabolite]
+  Food:
+    id_prefixes: [FOODON]
+  Gene:
+    id_prefixes: [NCBIGene]
+  Phenotype: {}
+
+edge_types:
+  produces:
+    signatures: [[Microorganism, Metabolite]]
+    properties:
+      yield_g_per_l: float
+      evidence: {values: [measured, predicted], required: true}
+  overproduces:
+    parents: [produces]
+    signatures: [[Strain, Acid]]
+  produced_by:
+    inverse: produces
+    signatures: [[Metabolite, Microorganism]]
+  inhibits:
+    signatures: [[Microorganism, Microorganism], [Metabolite, Microorganism]]
+  HAS:
+    signatures: [[Gene, Food], [Food, Phenotype]]
+  ferments:
+    domain: [Microorganism]
+    range: [Food]
+    properties:
+      days: integer
+  associated_with: {}
+
+examples:                              # OttoKG-only field
+  - text: Lactobacillus plantarum produces lactic acid.
+    entities:
+      - {text: Lactobacillus plantarum, type: Microorganism}
+      - {text: lactic acid, type: Acid}
+    relations:
+      - {source: Lactobacillus plantarum, target: lactic acid, phrase: produces}
