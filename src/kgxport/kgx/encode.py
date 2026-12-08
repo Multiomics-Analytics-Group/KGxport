@@ -38,6 +38,54 @@ VALIDATION_COLUMNS = ("biolink_valid", "biolink_violations", "biolink_repaired")
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 
+def category_curie(name: Optional[str], namespace: str = "biolink") -> Optional[str]:
+    """Return a class as a CURIE in ``namespace`` (``Drug`` -> ``biolink:Drug``).
+
+    Bare class names get the prefix; values that already carry any CURIE prefix are returned
+    unchanged. Empty input yields ``biolink:NamedThing`` under Biolink and ``None`` for a
+    custom data model (which has no universal root class).
+
+    Args:
+        name: A class name, possibly prefixed.
+        namespace: The model's CURIE prefix.
+
+    Returns:
+        The prefixed CURIE, or ``None``.
+    """
+    if namespace == "biolink":
+        return biolink_category(name)
+    name = (name or "").strip()
+    if not name:
+        return None
+    return name if ":" in name else f"{namespace}:{name}"
+
+
+def predicate_curie(name: Optional[str], namespace: str = "biolink") -> str:
+    """Return a predicate as a CURIE in ``namespace``.
+
+    Under Biolink this is :func:`biolink_predicate`. For a custom data model a bare name is
+    normalized like the model's edge types (``"produced by"`` -> ``ferm:produced_by``,
+    ``TREATS`` kept) and prefixed; CURIEs are returned unchanged.
+
+    Args:
+        name: A predicate name or CURIE.
+        namespace: The model's CURIE prefix.
+
+    Returns:
+        The prefixed CURIE (empty input gives ``"<namespace>:related_to"``).
+    """
+    if namespace == "biolink":
+        return biolink_predicate(name)
+    name = (name or "").strip()
+    if not name:
+        return f"{namespace}:related_to"
+    if ":" in name:
+        return name
+    from ..datamodel.model import edge_name
+
+    return f"{namespace}:{edge_name(name) or name}"
+
+
 def biolink_category(name: Optional[str]) -> str:
     """Return a Biolink class as a ``biolink:``-prefixed CURIE.
 
