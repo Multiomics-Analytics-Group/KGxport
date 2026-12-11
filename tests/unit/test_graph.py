@@ -148,7 +148,6 @@ def test_validator_true_uses_configured_profile(tmp_path, monkeypatch, sample_no
 def test_declared_columns_still_get_annotations(tmp_path, mini_profile, sample_nodes):
     g = build_kgx(sample_nodes, [], tmp_path, node_columns=["id", "category"],
                   validator=BiolinkValidator(mini_profile))
-    print(read_columns(g.nodes_path))
     assert read_columns(g.nodes_path) == ["id", "category", "data_model_valid", "data_model_violations"]
 
 
