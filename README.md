@@ -9,7 +9,7 @@ three independent steps:
 | Step | What it does | Entry point |
 |---|---|---|
 | **Build** | Normalizes records to the [KGX](https://github.com/biolink/kgx) format (`biolink:` CURIE categories, list-valued fields, stable content-addressed edge ids) and streams them to KGX TSV or JSON Lines. | `build_kgx` |
-| **Validate** | Checks every node and edge against the [Biolink Model](https://biolink.github.io/biolink-model/), or against a custom data model, and **annotates** it (`biolink_valid`, `biolink_violations`) instead of dropping it. | `BiolinkValidator`, `load_data_model` |
+| **Validate** | Checks every node and edge against the [Biolink Model](https://biolink.github.io/biolink-model/), or against a custom data model, and **annotates** it (`data_model_valid`, `data_model_violations`) instead of dropping it. | `BiolinkValidator`, `load_data_model` |
 | **Load** | Loads the graph into a graph database: offline bulk import, online batched `UNWIND`, or script-only. | `load` |
 
 Memory stays flat as graphs grow. Records are streamed, the Biolink checks are bitmask
@@ -71,9 +71,9 @@ silently erases real knowledge. kgxport keeps every record and annotates it inst
 
 | Field | Meaning |
 |---|---|
-| `biolink_valid` | `true` when there is no *error*-level violation |
-| `biolink_violations` | sorted list of codes, e.g. `["range_violation"]` (warnings included) |
-| `biolink_repaired` | `"reversed"` when `repair_reversed=True` swapped subject/object to satisfy domain/range |
+| `data_model_valid` | `true` when there is no *error*-level violation |
+| `data_model_violations` | sorted list of codes, e.g. `["range_violation"]` (warnings included) |
+| `data_model_repaired` | `"reversed"` when `repair_reversed=True` swapped subject/object to satisfy domain/range |
 
 The codes are stable strings, listed in [docs/validation.md](docs/validation.md). They include
 `unknown_predicate`, `domain_violation`, `range_violation`, `missing_subject`,
@@ -91,8 +91,8 @@ load(graph, "neo4j", only_valid=True) # keep everything on disk, load only valid
 
 ```cypher
 // ...or decide at query time
-MATCH (d:Drug)-[r:treats]->(x) WHERE r.biolink_valid RETURN d, x
-MATCH ()-[r]->() WHERE 'range_violation' IN r.biolink_violations RETURN r.predicate, count(*)
+MATCH (d:Drug)-[r:treats]->(x) WHERE r.data_model_valid RETURN d, x
+MATCH ()-[r]->() WHERE 'range_violation' IN r.data_model_violations RETURN r.predicate, count(*)
 ```
 
 ### Which Biolink version?
@@ -147,7 +147,7 @@ All backends receive the same property graph:
   columns become typed properties, with `id` unique.
 - **Relationships:** the type is the predicate's local name (`treats`). The full CURIE is kept
   in the `predicate` property. All KGX columns become typed properties, including
-  `biolink_valid` and `biolink_violations`.
+  `data_model_valid` and `data_model_violations`.
 - **Metadata:** one `KgxGraphMeta` node holds the graph metadata.
 
 | Backend | `bulk` (fastest, new database) | `online` (running database) |

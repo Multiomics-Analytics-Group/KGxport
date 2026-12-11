@@ -6,17 +6,17 @@ Biolink Model by default, or a custom graph data model compiled with
 and edge type declares are checked too). It never silently loses data. By default
 (``policy="annotate"``) every record is kept and annotated with:
 
-``biolink_valid``
+``data_model_valid``
     ``True`` when the record has no *error*-level violation.
-``biolink_violations``
+``data_model_violations``
     The sorted list of :class:`~kgxport.biolink.codes.Violation` codes found (warnings
     included), e.g. ``["range_violation"]``.
-``biolink_repaired``
+``data_model_repaired``
     ``"reversed"`` when ``repair_reversed=True`` swapped subject and object because only the
     swapped orientation satisfies the predicate's domain/range (absent otherwise).
 
 This lets downstream users decide how strict to be — at query time (``WHERE
-r.biolink_valid``), at load time (``only_valid=True``), or at build time (``policy="drop"``)
+r.data_model_valid``), at load time (``only_valid=True``), or at build time (``policy="drop"``)
 — instead of losing knowledge to gaps in Biolink's domain/range coverage.
 
 Performance: the per-edge work is a handful of dict lookups. Categories are reduced to
@@ -361,7 +361,7 @@ class BiolinkValidator:
         policy: ``"annotate"`` (keep everything, default), ``"drop"`` (remove invalid
             edges; nodes are always kept and annotated) or ``"raise"``.
         repair_reversed: Swap subject/object when only the swapped orientation satisfies the
-            predicate's domain/range (sets ``biolink_repaired="reversed"``).
+            predicate's domain/range (sets ``data_model_repaired="reversed"``).
         severity: Per-code severity overrides, e.g. ``{"invalid_curie_prefix": "error"}``.
         check_qualifiers: Flag ``*_qualifier`` properties that are not Biolink qualifiers.
         check_prefixes: Flag node ids whose prefix is not preferred for their category.
@@ -392,7 +392,7 @@ class BiolinkValidator:
         >>> v = BiolinkValidator(prof, required_edge_fields=())
         >>> e = v.annotate_edge({"subject": "D", "predicate": "biolink:treats", "object": "X"},
         ...                     ("biolink:Disease",), ("biolink:Drug",))
-        >>> e["biolink_valid"], e["biolink_violations"]
+        >>> e["data_model_valid"], e["data_model_violations"]
         (False, ['domain_violation', 'range_violation'])
     """
 
@@ -404,9 +404,9 @@ class BiolinkValidator:
                  check_properties: bool = True,
                  required_edge_fields: Optional[Sequence[str]] = None,
                  required_node_fields: Sequence[str] = DEFAULT_REQUIRED_NODE_FIELDS,
-                 valid_field: str = "biolink_valid",
-                 violations_field: str = "biolink_violations",
-                 repaired_field: str = "biolink_repaired") -> None:
+                 valid_field: str = "data_model_valid",
+                 violations_field: str = "data_model_violations",
+                 repaired_field: str = "data_model_repaired") -> None:
         """Configure the validator (the profile is loaded lazily)."""
         if policy not in POLICIES:
             raise ValueError(f"policy must be one of {POLICIES}, got {policy!r}")
@@ -581,7 +581,7 @@ class BiolinkValidator:
             codes: Its violation codes.
 
         Returns:
-            ``biolink_valid``.
+            ``data_model_valid``.
         """
         if not codes:
             rec[self.valid_field] = True

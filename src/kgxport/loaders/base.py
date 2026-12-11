@@ -8,8 +8,8 @@ Every backend loads the same **canonical property graph** from a KGX graph:
 * each edge's relationship type is the predicate's local name (``treats``); the full CURIE is
   kept in the ``predicate`` property (``strip_prefix=False`` uses ``biolink:treats`` as the
   type instead, always back-quoted); its properties are all KGX columns except
-  ``subject``/``object`` (which are the endpoints), including ``id``, ``biolink_valid`` and
-  ``biolink_violations``;
+  ``subject``/``object`` (which are the endpoints), including ``id``, ``data_model_valid`` and
+  ``data_model_violations``;
 * one ``KgxGraphMeta`` node stores the graph metadata (Biolink version, counts, validation).
 
 A :class:`LoadPlan` captures these decisions once (labels, relationship types, property types)
@@ -113,7 +113,7 @@ class LoadPlan:
         base_label: Label carried by every node (indexed on ``id``).
         category_labels: Add one label per Biolink category.
         strip_prefix: Use ``treats`` (True, default) or ``biolink:treats`` as the type.
-        only_valid: Skip edges whose ``biolink_valid`` is false (hard enforcement at load time).
+        only_valid: Skip edges whose ``data_model_valid`` is false (hard enforcement at load time).
         valid_field: Name of the validity annotation.
     """
 
@@ -124,7 +124,7 @@ class LoadPlan:
     category_labels: bool = True
     strip_prefix: bool = True
     only_valid: bool = False
-    valid_field: str = "biolink_valid"
+    valid_field: str = "data_model_valid"
 
     @classmethod
     def from_graph(cls, graph: KgxGraph, schema: Optional[PropertySchema] = None,

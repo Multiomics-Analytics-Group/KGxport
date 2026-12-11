@@ -36,7 +36,7 @@ def fv(ferm) -> BiolinkValidator:
 
 def codes(v, rec, s, o):
     out = v.annotate_edge(dict(rec), s, o)
-    return out["biolink_violations"], out["biolink_valid"]
+    return out["data_model_violations"], out["data_model_valid"]
 
 
 def edge(s, p, o, **kw):
@@ -279,11 +279,11 @@ def test_repair_reversed_respects_signatures(ferm):
     v = BiolinkValidator(ferm, repair_reversed=True)
     out = v.annotate_edge(edge("M", "ferm:produces", "B", evidence="measured"), METAB,
                           MICROBE)
-    assert out["biolink_repaired"] == "reversed" and out["biolink_valid"]
+    assert out["data_model_repaired"] == "reversed" and out["data_model_valid"]
     assert (out["subject"], out["object"]) == ("B", "M")
     # (Phenotype, Gene) reversed is (Gene, Phenotype): still not a signature -> not repaired
     out = v.annotate_edge(edge("P", "ferm:HAS", "G"), PHENO, GENE)
-    assert "biolink_repaired" not in out and not out["biolink_valid"]
+    assert "data_model_repaired" not in out and not out["data_model_valid"]
     assert v.check_triple("ferm:inhibits", MICROBE, METAB).reversible
 
 
@@ -312,7 +312,7 @@ def test_required_edge_fields_default_per_model(fv, validator):
 ])
 def test_node_codes(fv, node, expected, valid):
     out = fv.annotate_node(dict(node))
-    assert (out["biolink_violations"], out["biolink_valid"]) == (expected, valid)
+    assert (out["data_model_violations"], out["data_model_valid"]) == (expected, valid)
 
 
 @pytest.mark.parametrize("props,expected,valid", [
@@ -337,7 +337,7 @@ def test_edge_properties_are_inherited_and_typed(fv):
         ["invalid_type"], True)
     off = BiolinkValidator(fv.profile, check_properties=False)
     assert codes(off, edge("S", "ferm:overproduces", "O"), STRAIN, ACID) == ([], True)
-    assert off.annotate_node({"id": "N:1", "category": ["ferm:Strain"]})["biolink_valid"]
+    assert off.annotate_node({"id": "N:1", "category": ["ferm:Strain"]})["data_model_valid"]
 
 
 def test_from_data_model_shortcut():
@@ -374,9 +374,9 @@ def test_build_kgx_with_data_model(tmp_path, ferm):
     assert nodes["CHEBI:422"]["category"] == "ferm:Acid"            # namespace, not biolink:
     assert all(e["predicate"].startswith("ferm:") for e in edges)
     assert all(not e.get("category") for e in edges)                 # no biolink:Association
-    assert [e["biolink_valid"] for e in edges] == ["true", "true", "false", "true"]
-    assert edges[2]["biolink_violations"] == "signature_violation"
-    assert edges[1]["biolink_repaired"] == "reversed"
+    assert [e["data_model_valid"] for e in edges] == ["true", "true", "false", "true"]
+    assert edges[2]["data_model_violations"] == "signature_violation"
+    assert edges[1]["data_model_repaired"] == "reversed"
     assert "biolink" not in g.metadata
     assert g.metadata["data_model"]["namespace"] == "ferm"
     assert g.metadata["validation"]["edge_violations"] == {"signature_violation": 1}

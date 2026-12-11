@@ -45,7 +45,7 @@ def test_plan_types_every_column(plan):
     assert t("speculated") == "bool"             # sniffed, no hand-kept table needed
     assert t("calibrated_confidence") == "float"
     assert t("score") == "float" and t("negated") == "bool"
-    assert t("biolink_violations") == "str[]" and t("biolink_valid") == "bool"
+    assert t("data_model_violations") == "str[]" and t("data_model_valid") == "bool"
 
 
 def test_plan_mapping(plan):
@@ -53,11 +53,11 @@ def test_plan_mapping(plan):
     assert plan.node_labels(node) == ("NamedThing", "Drug", "ChemicalEntity")
     assert plan.extra_labels(node) == ("Drug", "ChemicalEntity")
     edge = {"id": "e", "subject": "a", "object": "b", "predicate": "biolink:treats",
-            "score": "0.5", "biolink_valid": "false", "publications": ""}
+            "score": "0.5", "data_model_valid": "false", "publications": ""}
     assert plan.rel_type(edge) == "treats"
     props = plan.edge_props(edge)
     assert props == {"id": "e", "predicate": "biolink:treats", "score": 0.5,
-                     "biolink_valid": False}
+                     "data_model_valid": False}
     assert plan.keep_edge(edge)
     strict = LoadPlan(plan.node_columns, plan.edge_columns, plan.schema, only_valid=True,
                       strip_prefix=False, category_labels=False, base_label="Entity")
@@ -74,7 +74,7 @@ def test_online_load_merge(graph, plan, dialect):
     assert report.edges == 4 and report.skipped_edges == 1   # NOPE:1 does not exist
     assert {e["type"] for e in db.edges} == {"treats", "frobnicates"}
     assert db.labels["CHEBI:1"] >= {"NamedThing", "Drug"}
-    assert db.nodes["CHEBI:1"]["biolink_valid"] is True
+    assert db.nodes["CHEBI:1"]["data_model_valid"] is True
     first_edge = next(e for e in db.edges if e["props"].get("score") == 0.9)
     assert first_edge["props"]["speculated"] is True
     assert first_edge["props"]["predicate"] == "biolink:treats"
@@ -160,8 +160,8 @@ def test_neo4j_script_mode_admin_csv(graph, plan, tmp_path):
     header = rows[0]
     assert header[:3] == [":START_ID", ":END_ID", ":TYPE"]
     assert {"score:double", "speculated:boolean",
-            "calibrated_confidence:double", "biolink_violations:string[]",
-            "biolink_valid:boolean", "category:string[]"} <= set(header)
+            "calibrated_confidence:double", "data_model_violations:string[]",
+            "data_model_valid:boolean", "category:string[]"} <= set(header)
     row = dict(zip(header, rows[1]))
     assert row[":TYPE"] == "treats" and row["predicate"] == "biolink:treats"
     assert row["speculated:boolean"] == "true"
@@ -327,7 +327,7 @@ def test_falkordb_csv_and_command(graph, plan, tmp_path):
     assert rows[0][:2] == [":START_ID(NamedThing)", ":END_ID(NamedThing)"]
     row = dict(zip(rows[0], rows[1]))
     assert row["category:ARRAY"] == '["biolink:Association"]'
-    assert row["biolink_violations:ARRAY"] == ""            # empty list -> empty cell
+    assert row["data_model_violations:ARRAY"] == ""            # empty list -> empty cell
     assert row["score:DOUBLE"] == "0.9"
     report = load_falkordb(graph, mode="script", plan=plan, out_dir=tmp_path / "s",
                            graph_name="kg", url="redis://db:6379")

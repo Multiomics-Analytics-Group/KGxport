@@ -158,7 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
     lo.add_argument("--keep-biolink-prefix", action="store_true",
                     help="Use biolink:treats instead of treats as the relationship type.")
     lo.add_argument("--only-valid", action="store_true",
-                    help="Skip edges annotated biolink_valid=false.")
+                    help="Skip edges annotated data_model_valid=false.")
     lo.add_argument("--base-label", default="NamedThing")
 
     p = sub.add_parser("profile", help="Resolve, cache and summarize a Biolink profile, or "

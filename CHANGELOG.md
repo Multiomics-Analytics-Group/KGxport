@@ -37,7 +37,8 @@ All notable changes to this project are documented here. The format follows
   provenance fields for Biolink profiles and to `subject`/`predicate`/`object` for data
   models.
 - `build_kgx` now writes the validator's configured annotation field names as TSV columns.
-  Before, it always wrote `biolink_valid`/`biolink_violations`/`biolink_repaired`.
+  Before, it always wrote `biolink_valid`/`biolink_violations`/`biolink_repaired`. New default
+  fields are `data_model_valid`/`data_model_violations`/`data_model_repaired`.
 
 ## [0.1.0] - 2026-10-03
 

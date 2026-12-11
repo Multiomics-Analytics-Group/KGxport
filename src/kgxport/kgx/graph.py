@@ -302,7 +302,7 @@ def _columns_for(source: Any, fmt: Optional[str], stream: Iterable[Record],
     """
     if declared is not None:
         cols = list(declared)
-        extra = [c for c in extra if c.startswith("biolink_")]
+        #extra = [c for c in extra if c.startswith("biolink_")]
     elif is_path(source) and (fmt or detect_format(source)) in ("tsv", "csv"):
         renames = dict(field_map or {})
         header = [renames.get(c, c) for c in read_columns(source, fmt)]

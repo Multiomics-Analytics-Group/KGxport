@@ -25,15 +25,15 @@ DEFAULT_EDGE_CATEGORY = "biolink:Association"
 KGX_LIST_FIELDS = frozenset({
     "category", "provided_by", "publications", "xref", "xrefs", "synonym", "synonyms",
     "same_as", "knowledge_source", "aggregator_knowledge_source", "supporting_data_source",
-    "biolink_violations",
+    "data_model_violations",
 })
 #: Fields that are booleans in every KGX graph kgxport produces.
-KGX_BOOL_FIELDS = frozenset({"negated", "biolink_valid"})
+KGX_BOOL_FIELDS = frozenset({"negated", "data_model_valid"})
 #: Core node/edge columns, in the order kgxport writes them first.
 CORE_NODE_COLUMNS = ("id", "category", "name")
 CORE_EDGE_COLUMNS = ("id", "subject", "predicate", "object", "category")
 #: Annotation columns added by :class:`kgxport.biolink.BiolinkValidator`.
-VALIDATION_COLUMNS = ("biolink_valid", "biolink_violations", "biolink_repaired")
+VALIDATION_COLUMNS = ("data_model_valid", "data_model_violations", "data_model_repaired")
 
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 

@@ -3,7 +3,7 @@
 By default kgxport validates against the [Biolink Model](https://biolink.github.io/biolink-model/).
 If your graph follows its own data model (your own node types, relationship types and their
 properties), kgxport can validate against that model instead. Validation behaves the same way:
-records are annotated with `biolink_valid` / `biolink_violations` (the field names can be
+records are annotated with `data_model_valid` / `data_model_violations` (the field names can be
 changed), the `annotate` / `drop` / `raise` policies apply, and reversed edges can be repaired.
 
 kgxport reads the same model formats that [OttoKG](https://github.com/Multiomics-Analytics-Group/OttoKG)

@@ -50,7 +50,7 @@ Extracted from OttoKG (ottokg.kgx, ottokg.sinks, ottokg.neo4j_bulk and the domai
 checks of ottokg.stage4_serialization) and generalized:
 
 - build_kgx: KGX TSV/JSONL from objects, DataFrames or files; stable edge ids; dedup
-- BiolinkValidator: soft enforcement (biolink_valid / biolink_violations), annotate/drop/raise
+- BiolinkValidator: soft enforcement (data_model_valid / data_model_violations), annotate/drop/raise
 - load_profile: Biolink version configurable (master default, tags, bundled 4.4.5, files)
 - loaders: neo4j-admin / LOAD CSV / UNWIND, Memgraph analytical LOAD CSV, FalkorDB bulk loader
 - canonical property graph: relationship type = predicate local name, CURIE in 'predicate'
@@ -99,7 +99,7 @@ git commit -m "feat: build on kgxport; soft Biolink validation; Neo4j/Memgraph/F
 - KGX writing, shard merging, dedup and graph-DB loading now come from kgxport
   (ottokg.kgx is a thin KGNode/KGEdge -> KGX adapter; public API and edge ids unchanged)
 - Stage 4: evidence check stays hard; the Biolink check is soft by default
-  (biolink_policy=annotate keeps and flags edges with biolink_valid/biolink_violations;
+  (biolink_policy=annotate keeps and flags edges with data_model_valid/data_model_violations;
   biolink_policy=drop restores the previous behaviour)
 - OTTOKG_BIOLINK_VERSION (default master) for build_ontology.py and validation;
   OTTOKG_BIOLINK_PROFILE=ontology|full; docs/BIOLINK_VERSIONING.md

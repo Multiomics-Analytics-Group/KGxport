@@ -6,7 +6,7 @@ Three steps, each usable on its own:
    :func:`build_kgx`.
 2. **Validate** it against the Biolink Model -- or a custom graph data model
    (:func:`load_data_model`) -- with *soft enforcement*: records are annotated with
-   ``biolink_valid`` / ``biolink_violations`` instead of being dropped:
+   ``data_model_valid`` / ``data_model_violations`` instead of being dropped:
    :class:`BiolinkValidator` (pass it to :func:`build_kgx`, or use :func:`validate_kgx`).
 3. **Load** it into Neo4j, Memgraph or FalkorDB, offline (bulk) or online: :func:`load`.
 

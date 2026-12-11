@@ -37,7 +37,7 @@ Tracking `master` gives you the newest predicates, classes and qualifiers, which
 development and catching modelling issues early. The cost is reproducibility:
 
 - **Results drift.** Biolink regularly adds, deprecates and re-scopes predicates and changes
-  domain/range. The same KGX input can get different `biolink_valid` / `biolink_violations`
+  domain/range. The same KGX input can get different `data_model_valid` / `data_model_violations`
   annotations on different days. Counts in papers, dashboards or regression tests can change
   without any change to your code or data.
 - **Breaking changes land unannounced.** A predicate you use can become deprecated

@@ -9,9 +9,9 @@ codes listed in [data-models.md](data-models.md#what-is-checked).
 
 | Field | Type | Present on | Meaning |
 |---|---|---|---|
-| `biolink_valid` | bool | nodes, edges | No error-level violation |
-| `biolink_violations` | list[str] | nodes, edges | Sorted violation codes (errors and warnings) |
-| `biolink_repaired` | str | edges | `reversed` if `repair_reversed=True` swapped subject/object |
+| `data_model_valid` | bool | nodes, edges | No error-level violation |
+| `data_model_violations` | list[str] | nodes, edges | Sorted violation codes (errors and warnings) |
+| `data_model_repaired` | str | edges | `reversed` if `repair_reversed=True` swapped subject/object |
 
 The names can be changed (`valid_field=`, `violations_field=`, `repaired_field=`).
 
@@ -56,7 +56,7 @@ e.g. `BiolinkValidator(severity={"invalid_curie_prefix": "error"})`.
 - **Domain/range inheritance:** a predicate without its own domain/range inherits the nearest
   one along `is_a` (then mixins), as Biolink intends.
 - **Repair:** with `repair_reversed=True`, an edge that fails domain or range in its asserted
-  orientation but passes both when swapped is swapped and marked `biolink_repaired=reversed`.
+  orientation but passes both when swapped is swapped and marked `data_model_repaired=reversed`.
   In `build_kgx`, the edge id is computed *after* repair, so a repaired edge that duplicates
   an existing one is de-duplicated.
 - **Policies:** `annotate` keeps everything. `drop` removes invalid **edges**; nodes are always

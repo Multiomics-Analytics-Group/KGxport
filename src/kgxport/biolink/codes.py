@@ -3,7 +3,7 @@
 The codes are plain strings (a ``str`` Enum) so they can be stored as a list property in any
 graph database and queried directly, e.g. in Cypher::
 
-    MATCH ()-[r]->() WHERE 'range_violation' IN r.biolink_violations RETURN count(r)
+    MATCH ()-[r]->() WHERE 'range_violation' IN r.data_model_violations RETURN count(r)
 
 Codes are part of kgxport's public contract: they are never renamed, only added.
 """
@@ -15,7 +15,7 @@ from typing import Dict
 
 
 class Severity(str, Enum):
-    """How a violation affects ``biolink_valid``.
+    """How a violation affects ``data_model_valid``.
 
     ``ERROR`` makes the record invalid; ``WARNING`` is recorded but keeps it valid.
     """

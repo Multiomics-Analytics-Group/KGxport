@@ -67,7 +67,7 @@ def test_schema_defaults_cast_kgx_lists_and_booleans():
     assert s.cast("category", "biolink:Drug|biolink:ChemicalEntity") == [
         "biolink:Drug", "biolink:ChemicalEntity"]
     assert s.cast("negated", "False") is False
-    assert s.cast("biolink_violations", "") == []
+    assert s.cast("data_model_violations", "") == []
     assert s.cast("unknown", 3) == "3"
 
 

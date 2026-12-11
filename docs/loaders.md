@@ -13,9 +13,9 @@ Every backend gets the same shape, so the same Cypher works everywhere:
 
 ```cypher
 (:NamedThing:Drug {id: 'CHEBI:15365', category: ['biolink:Drug'], name: 'aspirin',
-                   biolink_valid: true, biolink_violations: []})
+                   data_model_valid: true, data_model_violations: []})
   -[:treats {id: 'kgxport:e-…', predicate: 'biolink:treats', publications: ['PMID:1'],
-             biolink_valid: true, biolink_violations: [], …}]->
+             data_model_valid: true, data_model_violations: [], …}]->
 (:NamedThing:Disease {id: 'MONDO:0005148', …})
 
 (:KgxGraphMeta {id: 'kgxport:graph', biolink_version: '4.4.5', edges: 1, metadata_json: '…'})
@@ -26,7 +26,7 @@ Every backend gets the same shape, so the same Cypher works everywhere:
 | `strip_prefix` | `True` | Relationship type `treats`. `False` uses `biolink:treats`, which must be back-quoted in every query |
 | `base_label` | `NamedThing` | Label on every node; the `id` index or constraint is built on it |
 | `category_labels` | `True` | Adds one label per category |
-| `only_valid` | `False` | Skips edges with `biolink_valid = false` |
+| `only_valid` | `False` | Skips edges with `data_model_valid = false` |
 | `types` | — | Property type overrides: `{"col": "str"|"int"|"float"|"bool"` (append `[]` for lists)`}` |
 
 Property types are resolved in this order:
