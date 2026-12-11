@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+
+## [0.2.0] - 2026-12-11
+
 ### Added
 - Validation against custom graph data models, in addition to Biolink. The new
   `kgxport.datamodel` package reads the formats OttoKG accepts for custom graph schemas: the
