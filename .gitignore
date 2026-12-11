@@ -6,3 +6,9 @@ dist/
 .pytest_cache/
 .ruff_cache/
 .coverage
+.DS_Store
+
+#Test data
+data/
+kg/
+kg_checked/

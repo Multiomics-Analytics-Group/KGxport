@@ -143,7 +143,8 @@ def read_records(path: "os.PathLike[str] | str", fmt: Optional[str] = None,
                     continue
                 if len(row) < n:
                     row = row + [""] * (n - len(row))
-                rec = {k: v for k, v in zip(header, row) if v != ""}
+                rec = {k: v for k, v in zip(header, row)
+                       if v != "" or (schema is not None and k in schema.types)}
                 yield cast(rec) if cast else rec
     elif fmt == "jsonl":
         with open_text(path) as fh:
