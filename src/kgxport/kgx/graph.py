@@ -1,11 +1,11 @@
 """Build a KGX graph from node and edge lists (objects or paths), optionally validating it.
 
 :func:`build_kgx` is the package's main entry point for step 1 (build) and step 2 (validate):
-it streams nodes then edges through normalization -> Biolink annotation -> edge-id assignment
--> de-duplication -> a KGX writer, in a single pass with flat memory (only the node-category
-index and the de-duplication digests are held). The result is a :class:`KgxGraph`: the paths
-of the written files plus a ``graph_metadata.json`` recording counts, the Biolink version and
-the validation summary.
+it streams nodes then edges through normalization -> validation annotation (Biolink or a
+custom data model) -> edge-id assignment -> de-duplication -> a KGX writer, in a single pass
+with flat memory (only the node-category index and the de-duplication digests are held). The
+result is a :class:`KgxGraph`: the paths of the written files plus a ``graph_metadata.json``
+recording counts, the Biolink version (or data model) and the validation summary.
 """
 
 from __future__ import annotations
@@ -25,8 +25,7 @@ from .._version import __version__
 from ..dedup import DigestSet
 from ..records import FieldMap, Record, apply_field_map, is_path, iter_source
 from .encode import (CORE_EDGE_COLUMNS, CORE_NODE_COLUMNS, DEFAULT_EDGE_CATEGORY,
-                     KGX_LIST_FIELDS, VALIDATION_COLUMNS, biolink_category, biolink_predicate,
-                     is_missing, to_list)
+                     KGX_LIST_FIELDS, category_curie, is_missing, predicate_curie, to_list)
 from .io import detect_format, read_columns, read_records
 from .schema import PropertySchema
 from .writers import KgxWriter, order_columns
@@ -152,16 +151,19 @@ class KgxGraph:
 
 # ---------------------------------------------------------------------- normalization
 def normalize_node(rec: Record, field_map: FieldMap = None,
-                   defaults: Optional[Mapping[str, Any]] = None) -> Record:
+                   defaults: Optional[Mapping[str, Any]] = None,
+                   namespace: str = "biolink") -> Record:
     """Normalize a node record to KGX conventions (in place).
 
-    ``category`` becomes a list of ``biolink:`` CURIEs (``biolink:NamedThing`` if absent);
-    known multivalued fields become lists; ``defaults`` fill missing fields.
+    ``category`` becomes a list of CURIEs in ``namespace`` (``biolink:NamedThing`` if absent
+    under Biolink; empty for a custom data model); known multivalued fields become lists;
+    ``defaults`` fill missing fields.
 
     Args:
         rec: The node record.
         field_map: Optional field renames applied first.
         defaults: Values for missing fields.
+        namespace: CURIE prefix for bare category names (a data model's namespace).
 
     Returns:
         The same record.
@@ -170,8 +172,9 @@ def normalize_node(rec: Record, field_map: FieldMap = None,
     for k, v in (defaults or {}).items():
         if is_missing(rec.get(k)):
             rec[k] = v
-    cats = to_list(rec.get("category"))
-    rec["category"] = [biolink_category(c) for c in cats] or [biolink_category(None)]
+    cats = [category_curie(c, namespace) for c in to_list(rec.get("category"))]
+    cats = [c for c in cats if c] or [c for c in [category_curie(None, namespace)] if c]
+    rec["category"] = cats
     for k in KGX_LIST_FIELDS:
         if k in rec and k != "category" and not isinstance(rec[k], list):
             rec[k] = to_list(rec[k])
@@ -179,17 +182,19 @@ def normalize_node(rec: Record, field_map: FieldMap = None,
 
 
 def normalize_edge(rec: Record, field_map: FieldMap = None,
-                   defaults: Optional[Mapping[str, Any]] = None) -> Record:
+                   defaults: Optional[Mapping[str, Any]] = None,
+                   namespace: str = "biolink") -> Record:
     """Normalize an edge record to KGX conventions (in place).
 
-    ``predicate`` becomes a ``biolink:`` CURIE, ``category`` a list (default
-    ``biolink:Association``), known multivalued fields lists; ``defaults`` fill missing
-    fields (e.g. Translator provenance).
+    ``predicate`` becomes a CURIE in ``namespace``, ``category`` a list (default
+    ``biolink:Association`` under Biolink, empty for a custom data model), known multivalued
+    fields lists; ``defaults`` fill missing fields (e.g. Translator provenance).
 
     Args:
         rec: The edge record.
         field_map: Optional field renames applied first.
         defaults: Values for missing fields.
+        namespace: CURIE prefix for bare predicate/category names (a data model's namespace).
 
     Returns:
         The same record.
@@ -198,9 +203,10 @@ def normalize_edge(rec: Record, field_map: FieldMap = None,
     for k, v in (defaults or {}).items():
         if is_missing(rec.get(k)):
             rec[k] = v
-    rec["predicate"] = biolink_predicate(rec.get("predicate"))
-    cats = to_list(rec.get("category"))
-    rec["category"] = [biolink_category(c) for c in cats] or [DEFAULT_EDGE_CATEGORY]
+    rec["predicate"] = predicate_curie(rec.get("predicate"), namespace)
+    cats = [category_curie(c, namespace) for c in to_list(rec.get("category"))]
+    rec["category"] = ([c for c in cats if c]
+                       or ([DEFAULT_EDGE_CATEGORY] if namespace == "biolink" else []))
     for k in KGX_LIST_FIELDS:
         if k in rec and k != "category" and not isinstance(rec[k], list):
             rec[k] = to_list(rec[k])
@@ -296,7 +302,7 @@ def _columns_for(source: Any, fmt: Optional[str], stream: Iterable[Record],
     """
     if declared is not None:
         cols = list(declared)
-        extra = [c for c in extra if c.startswith("biolink_")]
+        #extra = [c for c in extra if c.startswith("biolink_")]
     elif is_path(source) and (fmt or detect_format(source)) in ("tsv", "csv"):
         renames = dict(field_map or {})
         header = [renames.get(c, c) for c in read_columns(source, fmt)]
@@ -335,6 +341,7 @@ def build_kgx(
     id_fields: Optional[Sequence[str]] = None,
     overwrite_ids: bool = False,
     validator: Any = None,
+    namespace: Optional[str] = None,
     index: Any = "memory",
     dedup: bool = True,
     column_sample: int = 1000,
@@ -367,9 +374,14 @@ def build_kgx(
         id_prefix: Prefix for generated edge ids.
         id_fields: Identity fields for generated ids (see :func:`make_edge_id`).
         overwrite_ids: Regenerate ids even for edges that already have one.
-        validator: A :class:`~kgxport.biolink.BiolinkValidator`, ``True`` for a default one
-            (Biolink version from ``KGXPORT_BIOLINK_VERSION``, default ``master``), or
-            ``None``/``False`` to skip validation.
+        validator: A :class:`~kgxport.biolink.BiolinkValidator` (built on the Biolink Model
+            or on a custom data model), ``True`` for a default one (Biolink version from
+            ``KGXPORT_BIOLINK_VERSION``, default ``master``), or ``None``/``False`` to skip
+            validation.
+        namespace: CURIE prefix given to bare category and predicate names. Defaults to the
+            validator's model namespace (``biolink``, or e.g. ``ferm`` for a data model), or
+            ``biolink`` without a validator. Under a non-Biolink namespace, nodes and edges
+            without a category get none (no ``biolink:NamedThing`` / ``biolink:Association``).
         index: Node index for validation: ``"memory"`` (default), ``"sqlite"`` (disk-backed,
             for very large node sets) or a :class:`~kgxport.biolink.NodeIndex` instance.
         dedup: Drop duplicate node ids and edge ids.
@@ -395,7 +407,10 @@ def build_kgx(
         validator = BiolinkValidator()
     elif validator is False:
         validator = None
-    extra_cols = list(VALIDATION_COLUMNS) if validator is not None else []
+    extra_cols = ([validator.valid_field, validator.violations_field, validator.repaired_field]
+                  if validator is not None else [])
+    if namespace is None:
+        namespace = validator.profile.namespace if validator is not None else "biolink"
 
     node_index: Optional[NodeIndex] = None
     if validator is not None:
@@ -411,7 +426,7 @@ def build_kgx(
 
     def node_stream() -> Iterator[Record]:
         for rec in iter_source(nodes, fmt=nodes_fmt):
-            rec = normalize_node(rec, node_map, node_defaults)
+            rec = normalize_node(rec, node_map, node_defaults, namespace)
             if node_transform is not None:
                 rec = node_transform(rec)
                 if rec is None:
@@ -425,7 +440,7 @@ def build_kgx(
 
     def edge_stream() -> Iterator[Record]:
         for rec in iter_source(edges, fmt=edges_fmt):
-            rec = normalize_edge(rec, edge_map, edge_defaults)
+            rec = normalize_edge(rec, edge_map, edge_defaults, namespace)
             if edge_transform is not None:
                 rec = edge_transform(rec)
                 if rec is None:
@@ -436,8 +451,7 @@ def build_kgx(
     e_stream: Iterable[Record] = edge_stream()
     n_cols, e_cols = None, None
     if fmt == "tsv":
-        node_extra = ["category", *(node_defaults or {})] + [
-            c for c in extra_cols if c != "biolink_repaired"]
+        node_extra = ["category", *(node_defaults or {})] + extra_cols[:2]
         edge_extra = ["category", *(edge_defaults or {})] + extra_cols
         n_cols, n_stream = _columns_for(nodes, nodes_fmt, n_stream, CORE_NODE_COLUMNS,
                                         node_columns, node_extra, column_sample, node_map)
@@ -476,7 +490,8 @@ def build_kgx(
         **counts,
     }
     if validator is not None:
-        meta["biolink"] = profile_summary(validator.profile)
+        prof = validator.profile
+        meta["biolink" if prof.is_biolink else "data_model"] = profile_summary(prof)
         meta["validation"] = {"policy": validator.policy,
                               "repair_reversed": validator.repair_reversed,
                               **validator.summary.to_dict()}

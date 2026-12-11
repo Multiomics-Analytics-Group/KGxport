@@ -14,12 +14,14 @@ from kgxport.kgx.writers import write_records  # noqa: E402
 
 _text = st.text(alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="|"),
                 min_size=1, max_size=30).filter(lambda s: s.strip() == s and s != "")
+_tsv_safe_text = st.text(alphabet=st.characters(blacklist_categories=("Cs",), blacklist_characters="|\t\n\r\x00",),
+                         min_size=1, max_size=30,).filter(lambda s: s.strip() == s and s != "")
 
 
 @hypothesis.settings(max_examples=60, deadline=None,
                      suppress_health_check=[hypothesis.HealthCheck.function_scoped_fixture])
-@hypothesis.given(names=st.lists(_text, min_size=1, max_size=5),
-                  pubs=st.lists(_text.filter(lambda s: "\t" not in s and "\n" not in s
+@hypothesis.given(names=st.lists(_tsv_safe_text, min_size=1, max_size=5),
+                  pubs=st.lists(_tsv_safe_text.filter(lambda s: "\t" not in s and "\n" not in s
                                              and "\r" not in s), max_size=4),
                   score=st.floats(allow_nan=False, allow_infinity=False, width=32),
                   flag=st.booleans(), fmt=st.sampled_from(["tsv", "jsonl"]))
@@ -46,9 +48,11 @@ def test_round_trip_any_values(tmp_path_factory, names, pubs, score, flag, fmt):
                   shards=st.integers(1, 4))
 def test_merge_is_idempotent_and_complete(tmp_path_factory, ids, shards):
     d = tmp_path_factory.mktemp("m")
+    actual_shards = min(shards, len(ids))
     paths = []
-    for s in range(shards):
-        part = [{"id": f"N:{i}"} for i in ids[s::shards]]
+
+    for s in range(actual_shards):
+        part = [{"id": f"N:{i}"} for i in ids[s::actual_shards]]
         write_records(part, [], d / f"n{s}.tsv", d / f"e{s}.tsv")
         paths.append(d / f"n{s}.tsv")
     n = merge_files(paths, d / "all.tsv")

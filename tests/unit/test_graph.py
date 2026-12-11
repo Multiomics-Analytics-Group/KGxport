@@ -21,17 +21,17 @@ def test_build_without_validation(tmp_path, sample_nodes, sample_edges):
     assert all(e["id"].startswith("kgxport:e-") for e in edges)
     assert edges[0]["predicate"] == "biolink:treats"
     assert edges[0]["category"] == "biolink:Association"
-    assert "biolink_valid" not in read_columns(g.edges_path)
+    assert "data_model_valid" not in read_columns(g.edges_path)
 
 
 def test_build_with_validation_annotates_everything(tmp_path, mini_profile, sample_nodes,
                                                     sample_edges):
     g = build_kgx(sample_nodes, sample_edges, tmp_path, validator=BiolinkValidator(mini_profile))
     cols = read_columns(g.edges_path)
-    assert cols[-3:] == ["biolink_valid", "biolink_violations", "biolink_repaired"]
+    assert cols[-3:] == ["data_model_valid", "data_model_violations", "data_model_repaired"]
     edges = list(g.iter_edges())
-    assert [e.get("biolink_valid") for e in edges] == ["true", "false", "false", "false", "false"]
-    assert edges[1]["biolink_violations"] == "domain_violation|range_violation"
+    assert [e.get("data_model_valid") for e in edges] == ["true", "false", "false", "false", "false"]
+    assert edges[1]["data_model_violations"] == "domain_violation|range_violation"
     meta = read_metadata(tmp_path)
     assert meta["biolink"]["biolink_version"] == "9.9.9"
     assert meta["validation"]["edges_invalid"] == 4
@@ -44,7 +44,7 @@ def test_drop_policy_and_repair(tmp_path, mini_profile, sample_nodes, sample_edg
     g = build_kgx(sample_nodes, sample_edges, tmp_path, validator=v, fmt="jsonl")
     edges = list(g.iter_edges())
     assert len(edges) == 2
-    assert edges[1]["biolink_repaired"] == "reversed" and edges[1]["subject"] == "CHEBI:1"
+    assert edges[1]["data_model_repaired"] == "reversed" and edges[1]["subject"] == "CHEBI:1"
     assert g.metadata["validation"]["edges_dropped"] == 3
 
 
@@ -148,7 +148,7 @@ def test_validator_true_uses_configured_profile(tmp_path, monkeypatch, sample_no
 def test_declared_columns_still_get_annotations(tmp_path, mini_profile, sample_nodes):
     g = build_kgx(sample_nodes, [], tmp_path, node_columns=["id", "category"],
                   validator=BiolinkValidator(mini_profile))
-    assert read_columns(g.nodes_path) == ["id", "category", "biolink_valid", "biolink_violations"]
+    assert read_columns(g.nodes_path) == ["id", "category", "data_model_valid", "data_model_violations"]
 
 
 def test_repaired_duplicate_collapses(tmp_path, mini_profile, sample_nodes, sample_edges):
@@ -179,7 +179,7 @@ def test_duplicate_nodes_first_wins_for_validation(tmp_path, mini_profile):
     edges = [{"subject": "CHEBI:1", "predicate": "treats", "object": "MONDO:1"}]
     g = build_kgx(nodes, edges, tmp_path,
                   validator=BiolinkValidator(mini_profile, required_edge_fields=()))
-    assert next(g.iter_edges())["biolink_valid"] == "true"
+    assert next(g.iter_edges())["data_model_valid"] == "true"
     assert g.metadata["nodes"] == 2 and g.metadata["duplicate_nodes"] == 1
     assert g.metadata["validation"]["nodes"] == 2
 

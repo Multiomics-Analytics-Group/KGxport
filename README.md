@@ -1,7 +1,7 @@
 # kgxport
 
-**Build KGX knowledge graphs, validate them against Biolink with soft enforcement, and
-bulk-load them into Neo4j, Memgraph or FalkorDB.**
+**Build KGX knowledge graphs, validate them against Biolink (or your own graph data model)
+with soft enforcement, and bulk-load them into Neo4j, Memgraph or FalkorDB.**
 
 kgxport takes a node list and an edge list (Python objects, DataFrames or files) through
 three independent steps:
@@ -9,7 +9,7 @@ three independent steps:
 | Step | What it does | Entry point |
 |---|---|---|
 | **Build** | Normalizes records to the [KGX](https://github.com/biolink/kgx) format (`biolink:` CURIE categories, list-valued fields, stable content-addressed edge ids) and streams them to KGX TSV or JSON Lines. | `build_kgx` |
-| **Validate** | Checks every node and edge against the [Biolink Model](https://biolink.github.io/biolink-model/) and **annotates** it (`biolink_valid`, `biolink_violations`) instead of dropping it. | `BiolinkValidator` |
+| **Validate** | Checks every node and edge against the [Biolink Model](https://biolink.github.io/biolink-model/), or against a custom data model, and **annotates** it (`data_model_valid`, `data_model_violations`) instead of dropping it. | `BiolinkValidator`, `load_data_model` |
 | **Load** | Loads the graph into a graph database: offline bulk import, online batched `UNWIND`, or script-only. | `load` |
 
 Memory stays flat as graphs grow. Records are streamed, the Biolink checks are bitmask
@@ -22,6 +22,7 @@ the id itself. For edge-id sets too large for RAM, shard merging can de-duplicat
 pip install kgxport                  # build + validate + CSV/script export (needs only PyYAML)
 pip install "kgxport[neo4j]"         # + Neo4j / Memgraph online loading (Bolt driver)
 pip install "kgxport[falkordb]"      # + FalkorDB client and bulk loader
+pip install "kgxport[datamodel]"     # + networkx, for GraphML/GML data models
 pip install "kgxport[all]"
 ```
 
@@ -70,9 +71,9 @@ silently erases real knowledge. kgxport keeps every record and annotates it inst
 
 | Field | Meaning |
 |---|---|
-| `biolink_valid` | `true` when there is no *error*-level violation |
-| `biolink_violations` | sorted list of codes, e.g. `["range_violation"]` (warnings included) |
-| `biolink_repaired` | `"reversed"` when `repair_reversed=True` swapped subject/object to satisfy domain/range |
+| `data_model_valid` | `true` when there is no *error*-level violation |
+| `data_model_violations` | sorted list of codes, e.g. `["range_violation"]` (warnings included) |
+| `data_model_repaired` | `"reversed"` when `repair_reversed=True` swapped subject/object to satisfy domain/range |
 
 The codes are stable strings, listed in [docs/validation.md](docs/validation.md). They include
 `unknown_predicate`, `domain_violation`, `range_violation`, `missing_subject`,
@@ -90,8 +91,8 @@ load(graph, "neo4j", only_valid=True) # keep everything on disk, load only valid
 
 ```cypher
 // ...or decide at query time
-MATCH (d:Drug)-[r:treats]->(x) WHERE r.biolink_valid RETURN d, x
-MATCH ()-[r]->() WHERE 'range_violation' IN r.biolink_violations RETURN r.predicate, count(*)
+MATCH (d:Drug)-[r:treats]->(x) WHERE r.data_model_valid RETURN d, x
+MATCH ()-[r]->() WHERE 'range_violation' IN r.data_model_violations RETURN r.predicate, count(*)
 ```
 
 ### Which Biolink version?
@@ -107,6 +108,37 @@ Every graph records the exact version and the YAML's SHA-256 in `graph_metadata.
 **Read [docs/biolink-versioning.md](docs/biolink-versioning.md) before publishing results:**
 tracking `master` means the same input can validate differently from one week to the next.
 
+## Validating against your own data model
+
+If your graph follows its own model instead of Biolink, describe the model once and validate
+against it in the same soft way. kgxport reads the formats that
+[OttoKG](https://github.com/Multiomics-Analytics-Group/OttoKG) accepts for custom graph
+schemas:
+
+- a YAML/JSON model with node types, edge types and their properties;
+- networkx node-link or Cytoscape JSON;
+- GraphML/GML;
+- Cypher patterns;
+- a compiled OttoKG ontology directory.
+
+Several files can be layered, for example a Cypher structure plus a YAML overlay.
+
+```python
+from kgxport import BiolinkValidator, build_kgx, load_data_model
+
+profile = load_data_model("model.yaml")          # namespace e.g. "ferm"
+graph = build_kgx(nodes, edges, "kg/", validator=BiolinkValidator(profile))
+```
+
+```bash
+kgxport validate --nodes kg/nodes.tsv --edges kg/edges.tsv --out-dir checked/ --data-model model.yaml
+```
+
+kgxport checks subsumption, domain/range, ID prefixes and the predicate's triple
+**signatures** (allowed subject/object class pairs, reported as `signature_violation`). It
+also checks the properties each type declares: required properties, allowed values and value
+types. See [docs/data-models.md](docs/data-models.md).
+
 ## Loading
 
 All backends receive the same property graph:
@@ -115,7 +147,7 @@ All backends receive the same property graph:
   columns become typed properties, with `id` unique.
 - **Relationships:** the type is the predicate's local name (`treats`). The full CURIE is kept
   in the `predicate` property. All KGX columns become typed properties, including
-  `biolink_valid` and `biolink_violations`.
+  `data_model_valid` and `data_model_violations`.
 - **Metadata:** one `KgxGraphMeta` node holds the graph metadata.
 
 | Backend | `bulk` (fastest, new database) | `online` (running database) |

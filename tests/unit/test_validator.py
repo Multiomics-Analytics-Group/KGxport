@@ -21,7 +21,7 @@ DRUG, DISEASE, GENE, PHENO = ("biolink:Drug",), ("biolink:Disease",), ("biolink:
 
 def codes(v, rec, s, o):
     out = v.annotate_edge(dict(rec), s, o)
-    return out["biolink_violations"], out["biolink_valid"]
+    return out["data_model_violations"], out["data_model_valid"]
 
 
 def test_valid_edge(validator):
@@ -80,11 +80,11 @@ def test_repair_reversed(mini_profile):
     v = BiolinkValidator(mini_profile, repair_reversed=True)
     out = v.annotate_edge(edge("M", "treats", "C"), DISEASE, DRUG)
     assert (out["subject"], out["object"]) == ("C", "M")
-    assert out["biolink_repaired"] == "reversed" and out["biolink_valid"]
+    assert out["data_model_repaired"] == "reversed" and out["data_model_valid"]
     assert v.summary.edges_repaired == 1
     # not reversible: stays as is
     out = v.annotate_edge(edge("G", "treats", "M"), GENE, DISEASE)
-    assert out["subject"] == "G" and "biolink_repaired" not in out
+    assert out["subject"] == "G" and "data_model_repaired" not in out
 
 
 def test_policies(mini_profile):
@@ -115,16 +115,16 @@ def test_policies(mini_profile):
 ])
 def test_node_codes(validator, node, expected, valid):
     out = validator.annotate_node(dict(node))
-    assert (out["biolink_violations"], out["biolink_valid"]) == (expected, valid)
+    assert (out["data_model_violations"], out["data_model_valid"]) == (expected, valid)
 
 
 def test_prefix_inherited_from_ancestors(mini_profile):
     v = BiolinkValidator(mini_profile)
     # PhenotypicFeature declares HP; DiseaseOrPhenotypicFeature declares none -> inherit nothing
     out = v.annotate_node({"id": "FOO:1", "category": ["biolink:DiseaseOrPhenotypicFeature"]})
-    assert out["biolink_violations"] == []
+    assert out["data_model_violations"] == []
     off = BiolinkValidator(mini_profile, check_prefixes=False)
-    assert off.annotate_node({"id": "HGNC:1", "category": ["biolink:Drug"]})["biolink_valid"]
+    assert off.annotate_node({"id": "HGNC:1", "category": ["biolink:Drug"]})["data_model_valid"]
 
 
 def test_memoization_reuses_verdicts(validator):
@@ -142,7 +142,7 @@ def test_graph_streaming_with_indexes(validator, index_cls, sample_nodes, sample
     edges = list(validator.annotate_edges((normalize_edge(dict(e)) for e in sample_edges), index))
     index.close()
     assert len(nodes) == 5 and len(edges) == 5
-    assert [e["biolink_valid"] for e in edges] == [True, False, False, False, False]
+    assert [e["data_model_valid"] for e in edges] == [True, False, False, False, False]
     s = validator.summary
     assert (s.nodes, s.nodes_invalid, s.edges, s.edges_invalid) == (5, 1, 5, 4)
     assert s.edge_violations["missing_object"] == 1
@@ -190,7 +190,7 @@ def test_repair_swaps_directional_qualifiers(mini_profile):
     v = BiolinkValidator(mini_profile, repair_reversed=True)
     out = v.annotate_edge(edge("M", "treats", "C", subject_aspect_qualifier="activity",
                                object_direction_qualifier="increased"), DISEASE, DRUG)
-    assert out["biolink_repaired"] == "reversed"
+    assert out["data_model_repaired"] == "reversed"
     assert out["object_aspect_qualifier"] == "activity"
     assert out["subject_direction_qualifier"] == "increased"
     assert "subject_aspect_qualifier" not in out and "object_direction_qualifier" not in out

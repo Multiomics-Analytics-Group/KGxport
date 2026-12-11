@@ -32,10 +32,10 @@ CHECKS = {
     "drug_label": ("MATCH (n:Drug) RETURN count(n) AS c", 1),
     "edges": ("MATCH (:NamedThing)-[r]->(:NamedThing) RETURN count(r) AS c", 4),
     "treats": ("MATCH ()-[r:treats]->() RETURN count(r) AS c", 3),
-    "invalid": ("MATCH ()-[r]->() WHERE r.biolink_valid = false RETURN count(r) AS c", 3),
+    "invalid": ("MATCH ()-[r]->() WHERE r.data_model_valid = false RETURN count(r) AS c", 3),
     "typed_bool": ("MATCH ()-[r]->() WHERE r.speculated = true RETURN count(r) AS c", 1),
     "typed_float": ("MATCH ()-[r]->() WHERE r.score > 0.5 RETURN count(r) AS c", 1),
-    "violations": ("MATCH ()-[r]->() WHERE 'domain_violation' IN r.biolink_violations "
+    "violations": ("MATCH ()-[r]->() WHERE 'domain_violation' IN r.data_model_violations "
                    "RETURN count(r) AS c", 2),
     "meta": ("MATCH (m:KgxGraphMeta) RETURN count(m) AS c", 1),
 }

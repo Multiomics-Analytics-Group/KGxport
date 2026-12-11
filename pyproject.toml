@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kgxport"
 dynamic = ["version"]
-description = "Build KGX knowledge graphs, validate them against Biolink (soft enforcement), and bulk-load them into Neo4j, Memgraph or FalkorDB"
+description = "Build KGX knowledge graphs, validate them against Biolink or a custom graph data model (soft enforcement), and bulk-load them into Neo4j, Memgraph or FalkorDB"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Multi-omics Network Analytics (MoNA) group, DTU Health Tech" }]
-keywords = ["knowledge graph", "KGX", "Biolink", "Neo4j", "Memgraph", "FalkorDB", "bioinformatics"]
+keywords = ["knowledge graph", "KGX", "Biolink", "data model", "Neo4j", "Memgraph", "FalkorDB", "bioinformatics"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
@@ -33,15 +33,16 @@ memgraph = ["neo4j>=5.20"]          # Memgraph speaks Bolt; the official driver 
 falkordb = ["falkordb>=1.0", "falkordb-bulk-loader>=1.0"]
 kgx = ["kgx>=2.7"]                  # optional full-conformance audit
 arrow = ["pyarrow>=15"]             # Parquet inputs
-all = ["neo4j>=5.20", "falkordb>=1.0", "falkordb-bulk-loader>=1.0", "pyarrow>=15"]
-dev = ["pytest>=7.0", "pytest-cov>=4.0", "hypothesis>=6.0", "ruff>=0.4"]
+datamodel = ["networkx>=3.0"]       # GraphML/GML data models
+all = ["neo4j>=5.20", "falkordb>=1.0", "falkordb-bulk-loader>=1.0", "pyarrow>=15", "networkx>=3.0"]
+dev = ["pytest>=7.0", "pytest-cov>=4.0", "hypothesis>=6.0", "ruff>=0.4", "networkx>=3.0"]
 
 [project.scripts]
 kgxport = "kgxport.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/MoNA-group/kgxport"
-Issues = "https://github.com/MoNA-group/kgxport/issues"
+Homepage = "https://github.com/Multiomics-Analytics-Group/KGxport"
+Issues = "https://github.com/Multiomics-Analytics-Group/KGxport/issues"
 
 [tool.setuptools.dynamic]
 version = { attr = "kgxport._version.__version__" }

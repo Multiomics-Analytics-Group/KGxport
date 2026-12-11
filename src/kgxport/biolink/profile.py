@@ -1,13 +1,19 @@
-"""Compiled, version-aware view of the Biolink Model used for fast validation.
+"""Compiled, version-aware view of a graph data model used for fast validation.
 
 A :class:`BiolinkProfile` holds exactly what validation and typing need from the Biolink
-Model, in flat lookup tables:
+Model -- or from a custom graph data model (see :mod:`kgxport.datamodel`) -- in flat lookup
+tables:
 
 * classes: parents (``is_a`` + mixins + ``union_of``), ``id_prefixes``, abstract/mixin/
   deprecated flags;
 * predicates (slots descending from ``related to``): domain/range (inherited along ``is_a``
   when not declared), flags, canonical direction and inverse;
-* qualifier slots, slot value types (for database typing), and enum values.
+* qualifier slots, slot value types (for database typing), and enum values;
+* for custom data models: triple signatures (allowed ``(subject, object)`` class pairs) and
+  per-type property declarations (type, required, allowed values).
+
+A profile's ``namespace`` (``biolink`` unless a data model says otherwise) is the CURIE prefix
+its categories and predicates are written with.
 
 Subsumption is pre-computed as **integer bitmasks**: every class gets one bit, and each class's
 ancestor closure is the OR of its ancestors' bits. "Is category C (a descendant of) any class
@@ -59,6 +65,27 @@ class BiolinkProfileError(RuntimeError):
     """Raised when a Biolink profile cannot be resolved, downloaded or parsed."""
 
 
+#: Canonical property value types of a data model (see :class:`PropertySpec`).
+PROPERTY_TYPES = ("string", "integer", "float", "boolean", "date", "datetime", "list", "any")
+#: How a canonical property type is stored in a graph database (kgxport schema type names).
+PROPERTY_DB_TYPES = {"integer": "int", "float": "float", "boolean": "bool", "list": "str[]"}
+
+
+@dataclass(frozen=True)
+class PropertySpec:
+    """A property a node or edge type declares (custom data models).
+
+    Attributes:
+        type: Canonical value type, one of :data:`PROPERTY_TYPES`.
+        required: Whether every record of the type must set it.
+        values: Allowed values (an enumeration); empty when unconstrained.
+    """
+
+    type: str = "string"
+    required: bool = False
+    values: Tuple[str, ...] = ()
+
+
 @dataclass(frozen=True)
 class ClassInfo:
     """A Biolink class.
@@ -95,6 +122,9 @@ class PredicateInfo:
         canonical: Whether the predicate is annotated as the canonical direction.
         inverse: The inverse predicate name, if declared.
         symmetric: Whether the predicate is symmetric.
+        signatures: Allowed ``(subject class, object class)`` pairs (property-graph style,
+            custom data models). When given, an edge must match at least one pair (with
+            subsumption on both ends) on top of satisfying ``domain``/``range``.
     """
 
     name: str
@@ -107,10 +137,14 @@ class PredicateInfo:
     canonical: bool = False
     inverse: Optional[str] = None
     symmetric: bool = False
+    signatures: Tuple[Tuple[str, str], ...] = ()
 
     @property
     def curie(self) -> str:
-        """The predicate CURIE (``biolink:treats``)."""
+        """The predicate CURIE under the Biolink prefix (``biolink:treats``).
+
+        Use :meth:`BiolinkProfile.curie` for the profile's own namespace.
+        """
         return BIOLINK_PREFIX + self.name
 
 
@@ -129,10 +163,12 @@ def _truthy(value: Any) -> bool:
 
 
 class BiolinkProfile:
-    """Flat, bitmask-compiled Biolink lookup tables.
+    """Flat, bitmask-compiled lookup tables for the Biolink Model or a custom data model.
 
     Build one with :func:`load_profile`, :meth:`from_model` (a parsed Biolink YAML),
-    :meth:`from_tables` (a custom/subset schema) or :meth:`from_dict` (a saved profile).
+    :meth:`from_tables` (a custom/subset schema), :meth:`from_dict` (a saved profile), or
+    :func:`kgxport.datamodel.load_data_model` (a custom graph data model: YAML/JSON,
+    node-link, Cytoscape, GraphML/GML, Cypher or a compiled OttoKG ontology).
 
     Args:
         classes: Class table keyed by PascalCase name.
@@ -141,14 +177,23 @@ class BiolinkProfile:
         slot_types: ``{slot: type}`` for database typing (``"bool"``, ``"float[]"``, ...).
         enums: ``{enum_name: permissible values}``.
         slot_enums: ``{slot: enum_name}`` for enum-ranged slots.
-        meta: Provenance (``biolink_version``, ``ref``, ``source``, ``sha256``, ...).
+        meta: Provenance (``biolink_version``, ``ref``, ``source``, ``sha256``, ...). A custom
+            data model records ``namespace`` (its CURIE prefix), ``naming: "schema"`` and
+            ``data_model`` / ``model_version`` here.
+        node_properties: ``{class: {property: PropertySpec}}`` declared by a data model
+            (inherited by subclasses).
+        edge_properties: ``{predicate: {property: PropertySpec}}`` declared by a data model
+            (inherited by child predicates).
     """
 
     def __init__(self, classes: Mapping[str, ClassInfo], predicates: Mapping[str, PredicateInfo],
                  qualifiers: Iterable[str] = (), slot_types: Optional[Mapping[str, str]] = None,
                  enums: Optional[Mapping[str, Iterable[str]]] = None,
                  slot_enums: Optional[Mapping[str, str]] = None,
-                 meta: Optional[Mapping[str, Any]] = None) -> None:
+                 meta: Optional[Mapping[str, Any]] = None,
+                 node_properties: Optional[Mapping[str, Mapping[str, PropertySpec]]] = None,
+                 edge_properties: Optional[Mapping[str, Mapping[str, PropertySpec]]] = None
+                 ) -> None:
         """Store the tables and pre-compute the ancestor bitmasks."""
         self.classes: Dict[str, ClassInfo] = dict(classes)
         self.predicates: Dict[str, PredicateInfo] = dict(predicates)
@@ -157,6 +202,13 @@ class BiolinkProfile:
         self.enums: Dict[str, FrozenSet[str]] = {k: frozenset(v) for k, v in (enums or {}).items()}
         self.slot_enums: Dict[str, str] = dict(slot_enums or {})
         self.meta: Dict[str, Any] = dict(meta or {})
+        self.node_properties: Dict[str, Dict[str, PropertySpec]] = {
+            k: dict(v) for k, v in (node_properties or {}).items() if v}
+        self.edge_properties: Dict[str, Dict[str, PropertySpec]] = {
+            k: dict(v) for k, v in (edge_properties or {}).items() if v}
+        self._namespace = str(self.meta.get("namespace") or "biolink").rstrip(":")
+        self._ns_lower = self._namespace.lower()
+        self._schema_naming = self.meta.get("naming") == "schema"
         self._bit: Dict[str, int] = {c: 1 << i for i, c in enumerate(sorted(self.classes))}
         self._anc: Dict[str, int] = {}
         for c in self.classes:
@@ -169,11 +221,45 @@ class BiolinkProfile:
     # ------------------------------------------------------------------ basics
     @property
     def version(self) -> str:
-        """The Biolink Model version string recorded in the profile (``"unknown"`` if absent)."""
-        return str(self.meta.get("biolink_version") or "unknown")
+        """The model version recorded in the profile (``"unknown"`` if absent).
+
+        The Biolink Model version for Biolink profiles, the data model's own ``version``
+        otherwise.
+        """
+        return str(self.meta.get("biolink_version") or self.meta.get("model_version")
+                   or "unknown")
+
+    @property
+    def namespace(self) -> str:
+        """CURIE prefix of the model's classes and predicates (``biolink`` by default)."""
+        return self._namespace
+
+    @property
+    def is_biolink(self) -> bool:
+        """Whether this profile is the Biolink Model (or a subset of it), not a custom model."""
+        return self._ns_lower == "biolink" and not self.meta.get("data_model")
+
+    @property
+    def name(self) -> str:
+        """Model name: ``"Biolink Model"`` or the custom data model's name."""
+        return str(self.meta.get("data_model") or "Biolink Model")
+
+    def curie(self, local: str) -> str:
+        """Prefix a class or predicate name with the profile's namespace.
+
+        Args:
+            local: A class or predicate name (``treats``, ``Drug``).
+
+        Returns:
+            ``"<namespace>:<local>"``.
+        """
+        return f"{self._namespace}:{local}"
 
     def __repr__(self) -> str:
         """Short description."""
+        if not self.is_biolink:
+            return (f"BiolinkProfile(data_model={self.name!r}, namespace={self.namespace!r}, "
+                    f"classes={len(self.classes)}, predicates={len(self.predicates)})")
         return (f"BiolinkProfile(version={self.version!r}, classes={len(self.classes)}, "
                 f"predicates={len(self.predicates)})")
 
@@ -203,13 +289,15 @@ class BiolinkProfile:
         """Resolve a category to a known PascalCase class name.
 
         Accepts ``biolink:Drug``, ``Drug``, ``drug`` or ``"chemical entity"``; CURIEs with a
-        non-Biolink prefix resolve to ``None``.
+        prefix other than the profile's :attr:`namespace` resolve to ``None``. Custom data
+        models use their own naming rules (``"lactic acid bacterium"`` ->
+        ``LacticAcidBacterium``; see :func:`kgxport.datamodel.node_name`).
 
         Args:
             name: The category.
 
         Returns:
-            The class name, or ``None`` if it is not a Biolink class.
+            The class name, or ``None`` if it is not a class of the model.
         """
         key = str(name or "").strip()
         hit = self._class_cache.get(key, ...)
@@ -218,11 +306,15 @@ class BiolinkProfile:
         result: Optional[str] = None
         if key:
             prefix, _, local = key.rpartition(":")
-            if not prefix or prefix.lower() == "biolink":
+            if not prefix or prefix.lower() == self._ns_lower:
                 if local in self.classes:
                     result = local
                 else:
-                    cand = class_label_to_name(local)
+                    if self._schema_naming:
+                        from ..datamodel.model import node_name
+                        cand = node_name(local)
+                    else:
+                        cand = class_label_to_name(local)
                     result = cand if cand in self.classes else None
         self._class_cache[key] = result
         return result
@@ -234,7 +326,8 @@ class BiolinkProfile:
             name: ``biolink:treats``, ``treats`` or ``"gene associated with condition"``.
 
         Returns:
-            The predicate name, or ``None`` if unknown (or not a Biolink CURIE).
+            The predicate name, or ``None`` if unknown (or a CURIE outside the profile's
+            :attr:`namespace`).
         """
         key = str(name or "").strip()
         hit = self._pred_cache.get(key, ...)
@@ -243,9 +336,16 @@ class BiolinkProfile:
         result: Optional[str] = None
         if key:
             prefix, _, local = key.rpartition(":")
-            if not prefix or prefix.lower() == "biolink":
-                cand = slot_label_to_name(local)
-                result = cand if cand in self.predicates else None
+            if not prefix or prefix.lower() == self._ns_lower:
+                if local in self.predicates:
+                    result = local
+                else:
+                    if self._schema_naming:
+                        from ..datamodel.model import edge_name
+                        cand = edge_name(local)
+                    else:
+                        cand = slot_label_to_name(local)
+                    result = cand if cand in self.predicates else None
         self._pred_cache[key] = result
         return result
 
@@ -343,6 +443,30 @@ class BiolinkProfile:
             True if subsumed.
         """
         return self.satisfies([cls], [parent])
+
+    def predicate_ancestors(self, predicate: str) -> List[str]:
+        """Return a predicate and all its ancestors (``is_a`` and mixins), nearest first.
+
+        Args:
+            predicate: Predicate name (any accepted spelling).
+
+        Returns:
+            The predicate names, starting with the predicate itself (empty if unknown).
+        """
+        p = self.normalize_predicate(predicate)
+        if p is None:
+            return []
+        out: Dict[str, None] = {}
+        queue = [p]
+        while queue:
+            cur = queue.pop(0)
+            if cur in out:
+                continue
+            out[cur] = None
+            info = self.predicates.get(cur)
+            if info is not None:
+                queue.extend(info.parents)
+        return list(out)
 
     # ------------------------------------------------------------------ construction
     @classmethod
@@ -482,8 +606,9 @@ class BiolinkProfile:
         Args:
             parents: ``{class: [parent, ...]}`` multi-parent class graph.
             predicates: Records with ``predicate`` (name or CURIE) and optional ``domain`` /
-                ``range`` lists of class names, and optional ``deprecated``/``abstract``/
-                ``canonical``/``inverse`` flags.
+                ``range`` lists of class names, optional ``signatures`` (``(subject,
+                object)`` class pairs) and ``parents``, and optional ``deprecated``/
+                ``abstract``/``canonical``/``inverse``/``symmetric`` flags.
             id_prefixes: Optional ``{class: [prefix, ...]}``.
             qualifiers: Qualifier slot names.
             slot_types: Optional ``{slot: type}``.
@@ -508,10 +633,12 @@ class BiolinkProfile:
 
             preds[name] = PredicateInfo(
                 name=name, domain=_as_tuple(p.get("domain")), range=_as_tuple(p.get("range")),
+                parents=tuple(slot_label_to_name(x) for x in _as_tuple(p.get("parents"))),
                 abstract=bool(p.get("abstract")), deprecated=bool(p.get("deprecated")),
                 canonical=bool(p.get("canonical", True)),
                 inverse=slot_label_to_name(p["inverse"]) if p.get("inverse") else None,
-                symmetric=bool(p.get("symmetric")))
+                symmetric=bool(p.get("symmetric")),
+                signatures=tuple((str(s), str(o)) for s, o in p.get("signatures") or ()))
         full_meta = {"format": PROFILE_FORMAT, "source": "tables",
                      "kgxport_version": __version__, **dict(meta or {})}
         return cls(classes, preds, qualifiers, slot_types, meta=full_meta)
@@ -523,7 +650,13 @@ class BiolinkProfile:
         Returns:
             The profile as plain data.
         """
-        return {
+        def props(table: Mapping[str, Mapping[str, PropertySpec]]) -> Dict[str, Any]:
+            return {owner: {name: {f: (list(v) if isinstance(v, tuple) else v)
+                                   for f, v in asdict(spec).items() if v}
+                            for name, spec in specs.items()}
+                    for owner, specs in sorted(table.items())}
+
+        out = {
             "meta": self.meta,
             "classes": {k: {f: v for f, v in asdict(c).items() if f != "name" and v}
                         for k, c in sorted(self.classes.items())},
@@ -534,6 +667,11 @@ class BiolinkProfile:
             "enums": {k: sorted(v) for k, v in sorted(self.enums.items())},
             "slot_enums": dict(sorted(self.slot_enums.items())),
         }
+        if self.node_properties:
+            out["node_properties"] = props(self.node_properties)
+        if self.edge_properties:
+            out["edge_properties"] = props(self.edge_properties)
+        return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "BiolinkProfile":
@@ -562,10 +700,21 @@ class BiolinkProfile:
 
         classes = {k: ClassInfo(name=k, **tup(v, "parents", "id_prefixes"))
                    for k, v in (data.get("classes") or {}).items()}
-        preds = {k: PredicateInfo(name=k, **tup(v, "domain", "range", "parents"))
-                 for k, v in (data.get("predicates") or {}).items()}
+        preds = {}
+        for k, v in (data.get("predicates") or {}).items():
+            v = tup(v, "domain", "range", "parents")
+            if "signatures" in v:
+                v["signatures"] = tuple((str(s), str(o)) for s, o in v["signatures"])
+            preds[k] = PredicateInfo(name=k, **v)
+
+        def props(table: Optional[Mapping[str, Any]]) -> Dict[str, Dict[str, PropertySpec]]:
+            return {owner: {name: PropertySpec(**tup(spec, "values"))
+                            for name, spec in (specs or {}).items()}
+                    for owner, specs in (table or {}).items()}
+
         return cls(classes, preds, data.get("qualifiers") or (), data.get("slot_types"),
-                   data.get("enums"), data.get("slot_enums"), meta)
+                   data.get("enums"), data.get("slot_enums"), meta,
+                   props(data.get("node_properties")), props(data.get("edge_properties")))
 
     def save(self, path: "os.PathLike[str] | str") -> Path:
         """Write the profile as JSON (gzip-compressed when the path ends in ``.gz``).
@@ -590,10 +739,15 @@ class BiolinkProfile:
 
     @classmethod
     def load_file(cls, path: "os.PathLike[str] | str") -> "BiolinkProfile":
-        """Load a profile from a compiled JSON(.gz) or a Biolink Model YAML file.
+        """Load a profile from a compiled JSON(.gz), a Biolink Model YAML, or a data model.
+
+        Custom graph data models are recognised too and compiled with
+        :func:`kgxport.datamodel.load_data_model`: a YAML/JSON file with ``node_types`` /
+        ``edge_types``, node-link or Cytoscape JSON, GraphML/GML, Cypher patterns, or a
+        compiled OttoKG ontology directory.
 
         Args:
-            path: File path.
+            path: File (or ontology directory) path.
 
         Returns:
             The profile.
@@ -601,15 +755,21 @@ class BiolinkProfile:
         Raises:
             BiolinkProfileError: If the file cannot be parsed.
         """
+        from ..datamodel import DataModelError, is_data_model, load_data_model
+
         p = Path(path)
         name = p.name.lower()
         try:
+            if is_data_model(p):
+                return load_data_model([p])
             if name.endswith((".yaml", ".yml")):
                 text = p.read_text(encoding="utf-8")
                 return compile_yaml(text, meta={"source": str(p), "ref": "file"})
             opener = gzip.open if name.endswith(".gz") else open
             with opener(p, "rt", encoding="utf-8") as fh:  # type: ignore[operator]
                 return cls.from_dict(json.load(fh))
+        except DataModelError as exc:
+            raise BiolinkProfileError(f"invalid data model {p}: {exc}") from exc
         except BiolinkProfileError:
             raise
         except Exception as exc:  # noqa: BLE001 - surface any parse error uniformly
@@ -823,16 +983,24 @@ def profile_summary(profile: BiolinkProfile) -> Dict[str, Any]:
         profile: The profile.
 
     Returns:
-        ``biolink_version``, ``ref``, ``source``, ``sha256`` and table sizes.
+        ``biolink_version``, ``ref``, ``source``, ``sha256`` and table sizes. For a custom
+        data model: ``data_model``, ``version``, ``namespace``, ``source``, ``sha256`` and
+        table sizes.
     """
     meta = profile.meta
+    if not profile.is_biolink:
+        return {"data_model": profile.name, "version": meta.get("model_version") or None,
+                "namespace": profile.namespace, "source": meta.get("source"),
+                "sha256": meta.get("sha256"), "n_classes": len(profile.classes),
+                "n_predicates": len(profile.predicates)}
     return {"biolink_version": profile.version, "ref": meta.get("ref"),
             "source": meta.get("source"), "sha256": meta.get("sha256"),
             "n_classes": len(profile.classes), "n_predicates": len(profile.predicates)}
 
 
 __all__ = [
-    "BiolinkProfile", "BiolinkProfileError", "ClassInfo", "PredicateInfo", "compile_yaml",
+    "BiolinkProfile", "BiolinkProfileError", "ClassInfo", "PredicateInfo", "PropertySpec",
+    "PROPERTY_TYPES", "compile_yaml",
     "load_profile", "bundled_profile", "clear_profile_cache", "profile_summary",
     "BUNDLED_PROFILE",
 ]

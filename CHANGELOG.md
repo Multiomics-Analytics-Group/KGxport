@@ -4,6 +4,42 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Validation against custom graph data models, in addition to Biolink. The new
+  `kgxport.datamodel` package reads the formats OttoKG accepts for custom graph schemas: the
+  YAML/JSON schema format, networkx node-link and Cytoscape JSON, GraphML/GML (with the new
+  `datamodel` extra), Cypher patterns, and compiled OttoKG ontology directories. Files can be
+  layered as overlays. Names are normalized as OttoKG normalizes them. The reader is a port
+  of OttoKG's that does not depend on pydantic.
+- `load_data_model` compiles a model into a profile that has the model's `namespace`.
+  `BiolinkValidator(profile)` and `BiolinkValidator.from_data_model(...)` validate against it
+  the same way they validate against Biolink: subsumption, domain/range, ID prefixes,
+  policies and reversal repair.
+- Triple signatures (allowed subject/object class pairs per predicate), reported as the new
+  error code `signature_violation`. Edges whose signatures rule out the swapped orientation
+  are not repaired.
+- Checks on declared properties, per node and edge type and inherited by subtypes:
+  `missing_required` for required properties, `invalid_value` for enumerations, and the new
+  warning code `invalid_type` for wrongly typed values. Declared types also type database
+  loads (`load(..., profile=...)`).
+- CLI: `--data-model PATH [PATH ...]` and `--data-model-format` on `build`, `validate` and
+  `profile`. `kgxport profile --data-model ... --lint` reports gaps in the model.
+- `build_kgx(namespace=...)`: bare categories and predicates get the model's namespace. It
+  defaults to the validator's namespace. `graph_metadata.json` records a custom model under
+  `data_model`.
+- `category_curie` / `predicate_curie` helpers and `BiolinkProfile.namespace`, `is_biolink`,
+  `curie()` and `predicate_ancestors()`.
+
+### Changed
+- `BiolinkValidator(required_edge_fields=None)` (the new default) resolves to the KGX/Biolink
+  provenance fields for Biolink profiles and to `subject`/`predicate`/`object` for data
+  models.
+- `build_kgx` now writes the validator's configured annotation field names as TSV columns.
+  Before, it always wrote `biolink_valid`/`biolink_violations`/`biolink_repaired`. New default
+  fields are `data_model_valid`/`data_model_violations`/`data_model_repaired`.
+
 ## [0.1.0] - 2026-10-03
 
 First release. The code was extracted from OttoKG (`ottokg.kgx`, `ottokg.sinks`,

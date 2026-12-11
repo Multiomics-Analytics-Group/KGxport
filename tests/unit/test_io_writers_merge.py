@@ -101,7 +101,7 @@ def test_merge_tsv_with_dedup_and_missing_shard(tmp_path):
     counts = merge_shards([s[0] for s in shards] + [str(tmp_path / "absent.tsv")],
                           [s[1] for s in shards], tmp_path / "N.tsv", tmp_path / "E.tsv")
     assert counts == {"nodes": 2, "edges": 1}
-    nodup = merge_files([s[0] for s in shards], tmp_path / "N2.tsv", dedup=False)
+    nodup = merge_files([s[0] for s in shards], tmp_path / "nodes_merged.tsv", dedup=False)
     assert nodup == 6
     assert list_shards(tmp_path, "n?.tsv") == sorted(s[0] for s in shards)
 

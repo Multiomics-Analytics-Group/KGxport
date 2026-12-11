@@ -1,19 +1,22 @@
-"""Soft (annotating) Biolink validation of KGX node and edge records.
+"""Soft (annotating) validation of KGX node and edge records against Biolink or a data model.
 
-The validator never silently loses data. By default (``policy="annotate"``) every record is
-kept and annotated with:
+The validator checks records against a :class:`~kgxport.biolink.profile.BiolinkProfile`: the
+Biolink Model by default, or a custom graph data model compiled with
+:func:`kgxport.datamodel.load_data_model` (then triple signatures and the properties each node
+and edge type declares are checked too). It never silently loses data. By default
+(``policy="annotate"``) every record is kept and annotated with:
 
-``biolink_valid``
+``data_model_valid``
     ``True`` when the record has no *error*-level violation.
-``biolink_violations``
+``data_model_violations``
     The sorted list of :class:`~kgxport.biolink.codes.Violation` codes found (warnings
     included), e.g. ``["range_violation"]``.
-``biolink_repaired``
+``data_model_repaired``
     ``"reversed"`` when ``repair_reversed=True`` swapped subject and object because only the
     swapped orientation satisfies the predicate's domain/range (absent otherwise).
 
 This lets downstream users decide how strict to be — at query time (``WHERE
-r.biolink_valid``), at load time (``only_valid=True``), or at build time (``policy="drop"``)
+r.data_model_valid``), at load time (``only_valid=True``), or at build time (``policy="drop"``)
 — instead of losing knowledge to gaps in Biolink's domain/range coverage.
 
 Performance: the per-edge work is a handful of dict lookups. Categories are reduced to
@@ -24,6 +27,7 @@ repeating a few thousand distinct combinations cost one lookup each.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import tempfile
 from collections import Counter
@@ -33,13 +37,80 @@ from typing import (Any, Dict, Iterable, Iterator, List, Mapping, MutableMapping
 
 from ..kgx.encode import is_missing, to_list
 from .codes import DEFAULT_SEVERITY, Severity, Violation
-from .profile import BiolinkProfile, load_profile
+from .profile import BiolinkProfile, PropertySpec, load_profile
 
 POLICIES = ("annotate", "drop", "raise")
 #: Edge properties KGX/Biolink require (``id`` is assigned by the builder after validation).
 DEFAULT_REQUIRED_EDGE_FIELDS = ("subject", "predicate", "object", "knowledge_level",
                                 "agent_type", "primary_knowledge_source")
+#: Edge properties required under a custom data model (the Translator provenance fields are
+#: Biolink conventions; a model can require its own properties per edge type).
+DATA_MODEL_REQUIRED_EDGE_FIELDS = ("subject", "predicate", "object")
 DEFAULT_REQUIRED_NODE_FIELDS = ("id", "category")
+
+_INT_RE = re.compile(r"^[-+]?\d+$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?"
+                          r"(Z|[+-]\d{2}:?\d{2})?$")
+_BOOL_TEXT = frozenset({"true", "false", "1", "0", "yes", "no", "t", "f", "y", "n"})
+
+
+def _scalar_conforms(value: Any, type_name: str) -> bool:
+    """Whether one value fits a canonical data-model property type.
+
+    Text that parses as the type is accepted (KGX TSV cells are text until loaded).
+
+    Args:
+        value: The value.
+        type_name: One of :data:`~kgxport.biolink.profile.PROPERTY_TYPES`.
+
+    Returns:
+        True if the value fits.
+    """
+    if type_name == "integer":
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, int):
+            return True
+        if isinstance(value, float):
+            return value.is_integer()
+        return bool(_INT_RE.match(str(value).strip()))
+    if type_name == "float":
+        if isinstance(value, bool):
+            return False
+        if isinstance(value, (int, float)):
+            return True
+        try:
+            float(str(value).strip())
+            return True
+        except ValueError:
+            return False
+    if type_name == "boolean":
+        return isinstance(value, bool) or str(value).strip().lower() in _BOOL_TEXT
+    if type_name in ("date", "datetime"):
+        import datetime as _dt
+        if isinstance(value, _dt.date):
+            return True
+        text = str(value).strip()
+        return bool(_DATE_RE.match(text) or (type_name == "datetime"
+                                             and _DATETIME_RE.match(text)))
+    return True  # string, list, any
+
+
+def _value_conforms(value: Any, spec: PropertySpec) -> bool:
+    """Whether a (possibly multivalued) property value fits its declared type.
+
+    Args:
+        value: The property value (a list is checked element-wise).
+        spec: The declaration.
+
+    Returns:
+        True if every element fits.
+    """
+    if spec.type in ("string", "list", "any"):
+        return True
+    values = value if isinstance(value, (list, tuple, set, frozenset)) else [value]
+    return all(_scalar_conforms(v, spec.type) for v in values if not is_missing(v))
 
 Record = MutableMapping[str, Any]
 Categories = Tuple[str, ...]
@@ -280,7 +351,7 @@ class TripleVerdict:
 
 
 class BiolinkValidator:
-    """Annotate KGX records with their Biolink conformance (soft enforcement by default).
+    """Annotate KGX records with their conformance to Biolink or a data model (soft by default).
 
     Args:
         profile: A compiled profile. When omitted, :func:`~kgxport.biolink.profile.
@@ -290,17 +361,28 @@ class BiolinkValidator:
         policy: ``"annotate"`` (keep everything, default), ``"drop"`` (remove invalid
             edges; nodes are always kept and annotated) or ``"raise"``.
         repair_reversed: Swap subject/object when only the swapped orientation satisfies the
-            predicate's domain/range (sets ``biolink_repaired="reversed"``).
+            predicate's domain/range (sets ``data_model_repaired="reversed"``).
         severity: Per-code severity overrides, e.g. ``{"invalid_curie_prefix": "error"}``.
         check_qualifiers: Flag ``*_qualifier`` properties that are not Biolink qualifiers.
         check_prefixes: Flag node ids whose prefix is not preferred for their category.
         check_enums: Flag enum-ranged values (``knowledge_level``, ``agent_type``) outside
             their Biolink enum.
-        required_edge_fields: Edge properties that must be present.
+        check_properties: Check the properties a data model declares per node/edge type
+            (``missing_required``, ``invalid_value``, ``invalid_type``). Biolink profiles
+            declare none, so this only matters for custom data models.
+        required_edge_fields: Edge properties that must be present. Default: the KGX/Biolink
+            set (``subject``, ``predicate``, ``object``, ``knowledge_level``, ``agent_type``,
+            ``primary_knowledge_source``) for Biolink, ``subject``/``predicate``/``object``
+            for a custom data model.
         required_node_fields: Node properties that must be present.
         valid_field: Name of the boolean annotation.
         violations_field: Name of the violation-list annotation.
         repaired_field: Name of the repair annotation.
+
+    Custom data models are validated the same way: pass the profile from
+    :func:`kgxport.datamodel.load_data_model` (or use :meth:`from_data_model`). Edges are then
+    also checked against the model's triple signatures (``signature_violation``), and records
+    against the properties their type declares.
 
     Example:
         >>> from kgxport.biolink import BiolinkProfile
@@ -310,7 +392,7 @@ class BiolinkValidator:
         >>> v = BiolinkValidator(prof, required_edge_fields=())
         >>> e = v.annotate_edge({"subject": "D", "predicate": "biolink:treats", "object": "X"},
         ...                     ("biolink:Disease",), ("biolink:Drug",))
-        >>> e["biolink_valid"], e["biolink_violations"]
+        >>> e["data_model_valid"], e["data_model_violations"]
         (False, ['domain_violation', 'range_violation'])
     """
 
@@ -319,11 +401,12 @@ class BiolinkValidator:
                  repair_reversed: bool = False,
                  severity: Optional[Mapping[str, str]] = None, check_qualifiers: bool = True,
                  check_prefixes: bool = True, check_enums: bool = True,
-                 required_edge_fields: Sequence[str] = DEFAULT_REQUIRED_EDGE_FIELDS,
+                 check_properties: bool = True,
+                 required_edge_fields: Optional[Sequence[str]] = None,
                  required_node_fields: Sequence[str] = DEFAULT_REQUIRED_NODE_FIELDS,
-                 valid_field: str = "biolink_valid",
-                 violations_field: str = "biolink_violations",
-                 repaired_field: str = "biolink_repaired") -> None:
+                 valid_field: str = "data_model_valid",
+                 violations_field: str = "data_model_violations",
+                 repaired_field: str = "data_model_repaired") -> None:
         """Configure the validator (the profile is loaded lazily)."""
         if policy not in POLICIES:
             raise ValueError(f"policy must be one of {POLICIES}, got {policy!r}")
@@ -337,7 +420,9 @@ class BiolinkValidator:
         self.check_qualifiers = check_qualifiers
         self.check_prefixes = check_prefixes
         self.check_enums = check_enums
-        self.required_edge_fields = tuple(required_edge_fields)
+        self.check_properties = check_properties
+        self._required_edge_fields = (None if required_edge_fields is None
+                                      else tuple(required_edge_fields))
         self.required_node_fields = tuple(required_node_fields)
         self.valid_field = valid_field
         self.violations_field = violations_field
@@ -346,14 +431,136 @@ class BiolinkValidator:
         self._triples: Dict[Tuple[Any, ...], TripleVerdict] = {}
         self._prefix_ok: Dict[Tuple[str, Categories], bool] = {}
         self._key_plans: Dict[Tuple[str, ...], Tuple[Tuple[str, ...], Tuple[str, ...]]] = {}
+        self._signature_masks: Dict[str, Tuple[Tuple[int, int], ...]] = {}
+        self._node_specs: Dict[Categories, Dict[str, PropertySpec]] = {}
+        self._edge_specs: Dict[str, Dict[str, PropertySpec]] = {}
+
+    @classmethod
+    def from_data_model(cls, source: Any, format: Optional[str] = None,
+                        **kwargs: Any) -> "BiolinkValidator":
+        """Build a validator for a custom graph data model.
+
+        Args:
+            source: Model file(s) (overlays last), a compiled OttoKG ontology directory, a
+                :class:`~kgxport.datamodel.DataModel`, a dict, or an OttoKG ``GraphSchema``
+                (see :func:`kgxport.datamodel.load_data_model`).
+            format: Force a reader for files (normally detected).
+            **kwargs: Validator options (``policy``, ``repair_reversed``, ``severity``...).
+
+        Returns:
+            The validator.
+        """
+        from ..datamodel import load_data_model
+
+        return cls(load_data_model(source, format), **kwargs)
 
     # ------------------------------------------------------------------ profile
     @property
     def profile(self) -> BiolinkProfile:
-        """The Biolink profile (resolved on first access)."""
+        """The profile: Biolink, or a custom data model (resolved on first access)."""
         if self._profile is None:
             self._profile = load_profile(self._version)
         return self._profile
+
+    @property
+    def required_edge_fields(self) -> Tuple[str, ...]:
+        """Edge properties that must be present (default depends on the profile)."""
+        if self._required_edge_fields is None:  # resolved once, from the profile
+            self._required_edge_fields = (DEFAULT_REQUIRED_EDGE_FIELDS if self.profile.is_biolink
+                                          else DATA_MODEL_REQUIRED_EDGE_FIELDS)
+        return self._required_edge_fields
+
+    @required_edge_fields.setter
+    def required_edge_fields(self, value: Sequence[str]) -> None:
+        """Set the required edge properties."""
+        self._required_edge_fields = tuple(value)
+
+    # ------------------------------------------------------------------ declared properties
+    def node_property_specs(self, classes: Categories) -> Dict[str, PropertySpec]:
+        """Properties the data model declares for nodes of ``classes`` (inherited included).
+
+        A property declared by several of the classes (or their ancestors) is required if any
+        declaration requires it; the nearest declaration's type and values are used.
+
+        Args:
+            classes: Known (normalized) class names of a node.
+
+        Returns:
+            ``{property: spec}`` (empty for Biolink profiles).
+        """
+        hit = self._node_specs.get(classes)
+        if hit is not None:
+            return hit
+        prof = self.profile
+        out: Dict[str, PropertySpec] = {}
+        if prof.node_properties:
+            for c in classes:
+                chain = [c] + [a for a in prof.ancestors(c) if a != c]
+                for owner in chain:
+                    for name, spec in prof.node_properties.get(owner, {}).items():
+                        prev = out.get(name)
+                        if prev is None:
+                            out[name] = spec
+                        elif spec.required and not prev.required:
+                            out[name] = PropertySpec(prev.type, True, prev.values)
+        if len(self._node_specs) < 10_000:
+            self._node_specs[classes] = out
+        return out
+
+    def edge_property_specs(self, predicate: Any) -> Dict[str, PropertySpec]:
+        """Properties the data model declares for edges of ``predicate`` (inherited included).
+
+        Args:
+            predicate: Predicate name or CURIE.
+
+        Returns:
+            ``{property: spec}`` (empty for Biolink profiles or unknown predicates).
+        """
+        key = str(predicate)
+        hit = self._edge_specs.get(key)
+        if hit is not None:
+            return hit
+        prof = self.profile
+        out: Dict[str, PropertySpec] = {}
+        if prof.edge_properties:
+            for owner in prof.predicate_ancestors(predicate):  # nearest first
+                for name, spec in prof.edge_properties.get(owner, {}).items():
+                    prev = out.get(name)
+                    if prev is None:
+                        out[name] = spec
+                    elif spec.required and not prev.required:
+                        out[name] = PropertySpec(prev.type, True, prev.values)
+        if len(self._edge_specs) < 10_000:
+            self._edge_specs[key] = out
+        return out
+
+    @staticmethod
+    def _declared_codes(rec: Mapping[str, Any], specs: Mapping[str, PropertySpec]) -> List[str]:
+        """Codes for the declared-property checks (required, enum values, type).
+
+        Args:
+            rec: The record.
+            specs: The declarations that apply to it.
+
+        Returns:
+            The codes.
+        """
+        codes: List[str] = []
+        for name, spec in specs.items():
+            val = rec.get(name)
+            if is_missing(val) or (isinstance(val, (list, tuple)) and not val):
+                if spec.required:
+                    codes.append(Violation.MISSING_REQUIRED.value)
+                continue
+            if spec.values:
+                allowed = spec.values
+                vals = val if isinstance(val, (list, tuple, set, frozenset)) else [val]
+                if any(str(v) not in allowed for v in vals if not is_missing(v)):
+                    codes.append(Violation.INVALID_VALUE.value)
+                    continue
+            if not _value_conforms(val, spec):
+                codes.append(Violation.INVALID_TYPE.value)
+        return codes
 
     def is_error(self, code: str) -> bool:
         """Whether ``code`` is error-level under this validator's severities.
@@ -374,7 +581,7 @@ class BiolinkValidator:
             codes: Its violation codes.
 
         Returns:
-            ``biolink_valid``.
+            ``data_model_valid``.
         """
         if not codes:
             rec[self.valid_field] = True
@@ -417,6 +624,8 @@ class BiolinkValidator:
             if ":" in node_id and not self._prefix_allowed(node_id.split(":", 1)[0],
                                                            tuple(known)):
                 codes.append(Violation.INVALID_CURIE_PREFIX.value)
+        if self.check_properties and known and prof.node_properties:
+            codes += self._declared_codes(rec, self.node_property_specs(tuple(known)))
         return codes
 
     def _prefix_allowed(self, prefix: str, classes: Categories) -> bool:
@@ -518,19 +727,45 @@ class BiolinkValidator:
         if pred is not None and smask and omask:
             dmask = prof.classes_mask(pred.domain) if pred.domain else 0
             rmask = prof.classes_mask(pred.range) if pred.range else 0
+            sigs = self._signatures(pred.name) if pred.signatures else ()
             dom_ok = not dmask or bool(smask & dmask)
             rng_ok = not rmask or bool(omask & rmask)
+            sig_ok = not sigs or any(smask & sb and omask & ob for sb, ob in sigs)
             if not dom_ok:
                 codes.append(Violation.DOMAIN_VIOLATION.value)
             if not rng_ok:
                 codes.append(Violation.RANGE_VIOLATION.value)
-            if not (dom_ok and rng_ok):
+            if dom_ok and rng_ok and not sig_ok:
+                codes.append(Violation.SIGNATURE_VIOLATION.value)
+            if not (dom_ok and rng_ok and sig_ok):
                 reversible = ((not dmask or bool(omask & dmask))
-                              and (not rmask or bool(smask & rmask)))
+                              and (not rmask or bool(smask & rmask))
+                              and (not sigs or any(omask & sb and smask & ob
+                                                   for sb, ob in sigs)))
         verdict = TripleVerdict(tuple(codes), reversible)
         if len(self._triples) < 1_000_000:
             self._triples[key] = verdict
         return verdict
+
+    def _signatures(self, predicate: str) -> Tuple[Tuple[int, int], ...]:
+        """A predicate's signatures as ``(subject bit, object bit)`` masks (memoized).
+
+        Args:
+            predicate: Normalized predicate name.
+
+        Returns:
+            One mask pair per signature (pairs naming unknown classes are skipped).
+        """
+        hit = self._signature_masks.get(predicate)
+        if hit is None:
+            prof = self.profile
+            pairs = []
+            for s, o in prof.predicates[predicate].signatures:
+                sb, ob = prof.classes_mask([s]), prof.classes_mask([o])
+                if sb and ob:
+                    pairs.append((sb, ob))
+            hit = self._signature_masks[predicate] = tuple(pairs)
+        return hit
 
     def _keys_plan(self, keys: Tuple[str, ...]) -> Tuple[bool, Tuple[str, ...]]:
         """Pre-compute, per distinct key layout, which keys need property checks.
@@ -565,7 +800,7 @@ class BiolinkValidator:
         """
         prof = self.profile
         codes: List[str] = []
-        for f in self.required_edge_fields:
+        for f in self._required_edge_fields or self.required_edge_fields:
             if is_missing(rec.get(f)):
                 codes.append(Violation.MISSING_REQUIRED.value)
                 break
@@ -583,6 +818,8 @@ class BiolinkValidator:
                            else any(v not in values for v in to_list(val))):
                 codes.append(Violation.INVALID_VALUE.value)
                 break
+        if self.check_properties and prof.edge_properties:
+            codes += self._declared_codes(rec, self.edge_property_specs(rec.get("predicate")))
         return codes
 
     def annotate_edge(self, rec: Record, subject_categories: Optional[Iterable[Any]],

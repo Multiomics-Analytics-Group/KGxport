@@ -41,7 +41,7 @@ def load(graph: Union[KgxGraph, str], backend: str, mode: str = "online", *,
         strip_prefix: Relationship type ``treats`` (default) instead of ``biolink:treats``;
             the CURIE is always kept in the ``predicate`` property.
         category_labels: Add one label per Biolink category.
-        only_valid: Skip edges annotated ``biolink_valid = false``.
+        only_valid: Skip edges annotated ``data_model_valid = false``.
         profile: Optional Biolink profile supplying slot types.
         **kwargs: Backend options (connection, ``out_dir``, ``batch_size``, ``workers``...).
 

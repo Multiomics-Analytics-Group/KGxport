@@ -25,17 +25,65 @@ DEFAULT_EDGE_CATEGORY = "biolink:Association"
 KGX_LIST_FIELDS = frozenset({
     "category", "provided_by", "publications", "xref", "xrefs", "synonym", "synonyms",
     "same_as", "knowledge_source", "aggregator_knowledge_source", "supporting_data_source",
-    "biolink_violations",
+    "data_model_violations",
 })
 #: Fields that are booleans in every KGX graph kgxport produces.
-KGX_BOOL_FIELDS = frozenset({"negated", "biolink_valid"})
+KGX_BOOL_FIELDS = frozenset({"negated", "data_model_valid"})
 #: Core node/edge columns, in the order kgxport writes them first.
 CORE_NODE_COLUMNS = ("id", "category", "name")
 CORE_EDGE_COLUMNS = ("id", "subject", "predicate", "object", "category")
 #: Annotation columns added by :class:`kgxport.biolink.BiolinkValidator`.
-VALIDATION_COLUMNS = ("biolink_valid", "biolink_violations", "biolink_repaired")
+VALIDATION_COLUMNS = ("data_model_valid", "data_model_violations", "data_model_repaired")
 
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
+
+
+def category_curie(name: Optional[str], namespace: str = "biolink") -> Optional[str]:
+    """Return a class as a CURIE in ``namespace`` (``Drug`` -> ``biolink:Drug``).
+
+    Bare class names get the prefix; values that already carry any CURIE prefix are returned
+    unchanged. Empty input yields ``biolink:NamedThing`` under Biolink and ``None`` for a
+    custom data model (which has no universal root class).
+
+    Args:
+        name: A class name, possibly prefixed.
+        namespace: The model's CURIE prefix.
+
+    Returns:
+        The prefixed CURIE, or ``None``.
+    """
+    if namespace == "biolink":
+        return biolink_category(name)
+    name = (name or "").strip()
+    if not name:
+        return None
+    return name if ":" in name else f"{namespace}:{name}"
+
+
+def predicate_curie(name: Optional[str], namespace: str = "biolink") -> str:
+    """Return a predicate as a CURIE in ``namespace``.
+
+    Under Biolink this is :func:`biolink_predicate`. For a custom data model a bare name is
+    normalized like the model's edge types (``"produced by"`` -> ``ferm:produced_by``,
+    ``TREATS`` kept) and prefixed; CURIEs are returned unchanged.
+
+    Args:
+        name: A predicate name or CURIE.
+        namespace: The model's CURIE prefix.
+
+    Returns:
+        The prefixed CURIE (empty input gives ``"<namespace>:related_to"``).
+    """
+    if namespace == "biolink":
+        return biolink_predicate(name)
+    name = (name or "").strip()
+    if not name:
+        return f"{namespace}:related_to"
+    if ":" in name:
+        return name
+    from ..datamodel.model import edge_name
+
+    return f"{namespace}:{edge_name(name) or name}"
 
 
 def biolink_category(name: Optional[str]) -> str:
