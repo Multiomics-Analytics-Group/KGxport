@@ -64,6 +64,9 @@ class Violation(str, Enum):
     INVALID_TYPE = "invalid_type"
     """A property declared by the data model has a value of the wrong type (e.g. text in an
     ``integer`` property)."""
+    OUT_OF_RANGE = "out_of_range"
+    """A numeric property declared by the data model is below its ``minimum`` or above its
+    ``maximum`` (e.g. an age of 250 years)."""
     MISSING_REQUIRED = "missing_required"
     """A KGX/Biolink-required property, or one the data model marks ``required``, is absent."""
     # --- nodes --------------------------------------------------------------
@@ -97,6 +100,7 @@ DEFAULT_SEVERITY: Dict[Violation, Severity] = {
     Violation.INVALID_QUALIFIER: Severity.WARNING,
     Violation.INVALID_VALUE: Severity.WARNING,
     Violation.INVALID_TYPE: Severity.WARNING,
+    Violation.OUT_OF_RANGE: Severity.WARNING,
     Violation.MISSING_REQUIRED: Severity.ERROR,
     Violation.UNKNOWN_CATEGORY: Severity.ERROR,
     Violation.ABSTRACT_CATEGORY: Severity.WARNING,

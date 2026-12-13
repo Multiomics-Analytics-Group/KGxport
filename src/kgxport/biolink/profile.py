@@ -73,17 +73,23 @@ PROPERTY_DB_TYPES = {"integer": "int", "float": "float", "boolean": "bool", "lis
 
 @dataclass(frozen=True)
 class PropertySpec:
-    """A property a node or edge type declares (custom data models).
+    """A property (attribute) a node or edge type declares (custom data models).
 
     Attributes:
         type: Canonical value type, one of :data:`PROPERTY_TYPES`.
         required: Whether every record of the type must set it.
         values: Allowed values (an enumeration); empty when unconstrained.
+        unit: Unit the values are expressed in (``"mg"``, ``"years"``); documentation only.
+        minimum: Smallest allowed numeric value (inclusive), or ``None``.
+        maximum: Largest allowed numeric value (inclusive), or ``None``.
     """
 
     type: str = "string"
     required: bool = False
     values: Tuple[str, ...] = ()
+    unit: str = ""
+    minimum: Optional[float] = None
+    maximum: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -652,7 +658,8 @@ class BiolinkProfile:
         """
         def props(table: Mapping[str, Mapping[str, PropertySpec]]) -> Dict[str, Any]:
             return {owner: {name: {f: (list(v) if isinstance(v, tuple) else v)
-                                   for f, v in asdict(spec).items() if v}
+                                   for f, v in asdict(spec).items()
+                                   if v is not None and v is not False and v not in ("", ())}
                             for name, spec in specs.items()}
                     for owner, specs in sorted(table.items())}
 
@@ -707,8 +714,12 @@ class BiolinkProfile:
                 v["signatures"] = tuple((str(s), str(o)) for s, o in v["signatures"])
             preds[k] = PredicateInfo(name=k, **v)
 
+        spec_fields = set(PropertySpec.__dataclass_fields__)
+
         def props(table: Optional[Mapping[str, Any]]) -> Dict[str, Dict[str, PropertySpec]]:
-            return {owner: {name: PropertySpec(**tup(spec, "values"))
+            # Unknown spec fields (written by a newer kgxport) are ignored, not fatal.
+            return {owner: {name: PropertySpec(**{k: v for k, v in tup(spec, "values").items()
+                                                  if k in spec_fields})
                             for name, spec in (specs or {}).items()}
                     for owner, specs in (table or {}).items()}
 

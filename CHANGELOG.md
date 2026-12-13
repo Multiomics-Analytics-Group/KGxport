@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Richer node and edge attributes in data models: a property can declare a `unit` and numeric
+  bounds (`minimum` / `maximum`, or `min` / `max`). Values outside the bounds are reported as
+  the new warning code `out_of_range`. `unit`, `minimum` and `maximum` are kept in compiled
+  and saved profiles.
+- `BiolinkValidator.property_codes(rec, categories=... | predicate=...)` checks only the
+  attributes of one record (required, values, type, range), e.g. values extracted from text
+  before the graph is written.
+- `DataModel.lint()` (and `kgxport profile --data-model ... --lint`) reports bounds that cannot
+  be checked: on a non-numeric property, or `minimum` greater than `maximum`.
+
+### Changed
+- `build_kgx` gives every attribute the validator's data model declares a TSV column, so an
+  attribute missing from the first `column_sample` records is no longer dropped.
+- Inherited property declarations keep all their fields (unit, bounds) when a subtype makes them
+  required.
+- Profiles ignore unknown property-spec fields when loaded, so profiles saved by a newer kgxport
+  stay readable.
+
 
 ## [0.2.0] - 2026-12-11
 

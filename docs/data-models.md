@@ -77,7 +77,8 @@ node_types:
       culture_collection_id: {type: string, required: true}
   Metabolite:
     id_prefixes: [CHEBI]
-    properties: {molecular_weight: float}
+    properties:
+      molecular_weight: {type: float, minimum: 0, unit: g/mol}
   Food: {id_prefixes: [FOODON]}
 
 edge_types:
@@ -89,6 +90,8 @@ edge_types:
   ferments:
     domain: [Microorganism]                      # Biolink-style constraints work too
     range: [Food]
+    properties:
+      days: {type: integer, minimum: 0, maximum: 365, unit: days}
   associated_with: {}                            # no constraints: any pair
 ```
 
@@ -109,11 +112,6 @@ edge_types:
 
 An edge type with neither `domain`/`range` nor `signatures` accepts any pair of classes.
 
-A property can be written as `name: type`, as `name: {type, required, values, description}`,
-as a list of `{name, ...}`, or as the string `"a:int, b"`. Types are `string`, `integer`,
-`float`, `boolean`, `date`, `datetime`, `list` and `any`. Spellings such as `int`, `STRING`,
-`double` or `LIST<STRING>` are mapped to these.
-
 Names are normalized the same way OttoKG normalizes them:
 
 - **Node types.** Identifiers are kept (`Strain`, `RNA_product`); other names are
@@ -128,6 +126,51 @@ Matching is case-sensitive. A category or predicate validates when it is written
 OttoKG-only fields are accepted and ignored: `domain` (the model-level phrase),
 `fallback_predicates`, `core_classes`, `examples`, `predicate_choice`, `context`, `scope`,
 `negation_cues` and `hypothesis`. Unknown fields are logged as warnings and also ignored.
+
+## Attributes (properties)
+
+Node and edge types declare the attributes their records carry under `properties`
+(`attributes` and `props` are accepted as synonyms). A property can be written as
+`name: type`, as `name: {type, required, values, unit, minimum, maximum, description}`, as a
+list of `{name, ...}`, or as the string `"a:int, b"`.
+
+| Property field | Meaning | Checked as |
+|---|---|---|
+| `type` | `string` (default), `integer`, `float`, `boolean`, `date`, `datetime`, `list` or `any`. Spellings such as `int`, `STRING`, `double` or `LIST<STRING>` are mapped to these | `invalid_type` |
+| `required` | Every record of the type must set it | `missing_required` (error) |
+| `values` | Allowed values (an enumeration) | `invalid_value` |
+| `minimum` / `maximum` | Inclusive numeric bounds (`min` / `max` are accepted too). Only for `integer` and `float` | `out_of_range` |
+| `unit` | Unit of the values (`mg`, `years`, `mmHg`). Documentation, not converted | – |
+| `description` | Definition | – |
+
+```yaml
+node_types:
+  Patient:
+    properties:
+      sex: {values: [female, male, other, unknown]}
+      age: {type: integer, minimum: 0, maximum: 130, unit: years}
+edge_types:
+  takes:                                   # Patient -> Drug
+    properties:
+      dose: {type: float, minimum: 0}
+      dose_unit: {values: [mg, g, mcg, mL, units]}
+      route: {values: [oral, intravenous, intramuscular, subcutaneous, topical, inhaled]}
+```
+
+Attributes are inherited: a subclass gets its parents' properties, and an edge type gets those
+of its `parents`. In KGX, an attribute is a column (TSV) or a key (JSON Lines) of the node or
+edge record, next to `id`, `category`, `subject`, `predicate` and `object`, so attribute names
+should not reuse those names. `kgxport profile --data-model ... --lint` reports bounds that
+cannot be checked (on a non-numeric type, or `minimum` > `maximum`).
+
+To check only the attributes of a record (for example values extracted from text, before the
+graph is written), use `BiolinkValidator.property_codes`:
+
+```python
+v = BiolinkValidator(load_data_model("model.yaml"))
+v.property_codes({"dose": -5, "route": "oral"}, predicate="takes")      # ['out_of_range']
+v.property_codes({"age": 54}, categories=["clin:Patient"])              # []
+```
 
 ## What is checked
 
@@ -144,6 +187,7 @@ declared properties:
 | `missing_required` | error | `id`/`category` (nodes) or `subject`/`predicate`/`object` (edges) is missing, or a property the type marks `required` is missing |
 | `invalid_value` | warning | A property with `values` has a value outside them |
 | `invalid_type` | warning | A property value does not fit its declared type |
+| `out_of_range` | warning | A numeric property is below its `minimum` or above its `maximum` |
 | `invalid_curie_prefix` | warning | The node id prefix is not in the class's `id_prefixes` |
 
 The Translator provenance fields that Biolink requires (`knowledge_level`, `agent_type`,
@@ -163,6 +207,9 @@ Use `check_properties=False` to turn off the declared-property checks. Use
 `category: "Strain"` is written as `ferm:Strain` and `predicate: "produces"` as `ferm:produces`.
 Nodes and edges without a category get none (Biolink's defaults are `biolink:NamedThing` and
 `biolink:Association`). To normalize without validating, pass `namespace="ferm"`.
+
+In TSV, every attribute the model declares gets a column, even when the first records leave it
+empty (inferred columns would otherwise only cover the first `column_sample` records).
 
 `graph_metadata.json` records the model under `data_model`, with its name, version, namespace,
 source and the SHA-256 of its normalized content, instead of under `biolink`.

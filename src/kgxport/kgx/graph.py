@@ -316,6 +316,22 @@ def _columns_for(source: Any, fmt: Optional[str], stream: Iterable[Record],
     return cols, stream
 
 
+def _declared_property_names(profile: Any) -> Tuple[List[str], List[str]]:
+    """Node and edge property names a data model declares, in declaration order.
+
+    Args:
+        profile: The validator's profile (Biolink profiles declare none).
+
+    Returns:
+        ``(node property names, edge property names)``.
+    """
+    def names(table: Mapping[str, Mapping[str, Any]]) -> List[str]:
+        return list(dict.fromkeys(n for specs in table.values() for n in specs))
+
+    return (names(getattr(profile, "node_properties", {}) or {}),
+            names(getattr(profile, "edge_properties", {}) or {}))
+
+
 # ---------------------------------------------------------------------- build
 def build_kgx(
     nodes: Any,
@@ -451,8 +467,12 @@ def build_kgx(
     e_stream: Iterable[Record] = edge_stream()
     n_cols, e_cols = None, None
     if fmt == "tsv":
-        node_extra = ["category", *(node_defaults or {})] + extra_cols[:2]
-        edge_extra = ["category", *(edge_defaults or {})] + extra_cols
+        # Attributes declared by a data model always get a column, so a property that the
+        # first records leave empty is not dropped from the TSV.
+        node_attrs, edge_attrs = (_declared_property_names(validator.profile)
+                                  if validator is not None else ([], []))
+        node_extra = ["category", *(node_defaults or {}), *node_attrs] + extra_cols[:2]
+        edge_extra = ["category", *(edge_defaults or {}), *edge_attrs] + extra_cols
         n_cols, n_stream = _columns_for(nodes, nodes_fmt, n_stream, CORE_NODE_COLUMNS,
                                         node_columns, node_extra, column_sample, node_map)
         e_cols, e_stream = _columns_for(edges, edges_fmt, e_stream, CORE_EDGE_COLUMNS,
