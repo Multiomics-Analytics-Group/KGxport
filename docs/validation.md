@@ -36,6 +36,7 @@ e.g. `BiolinkValidator(severity={"invalid_curie_prefix": "error"})`.
 | `invalid_qualifier` | warning | A `*_qualifier` property is not a Biolink qualifier slot |
 | `invalid_value` | warning | An enum-ranged property (`knowledge_level`, `agent_type`, …, or a data-model property with `values`) has a value outside its enum |
 | `invalid_type` | warning | A property declared by the data model has a value of the wrong type (data models only) |
+| `out_of_range` | warning | A numeric property is below its declared `minimum` or above its `maximum` (data models only) |
 | `missing_required` | error | One of `subject`, `predicate`, `object`, `knowledge_level`, `agent_type`, `primary_knowledge_source` is missing (configurable; only the first three under a data model), or a property the data model marks `required` is missing |
 
 ### Nodes
@@ -47,6 +48,7 @@ e.g. `BiolinkValidator(severity={"invalid_curie_prefix": "error"})`.
 | `deprecated_category` | warning | A category is deprecated |
 | `invalid_curie_prefix` | warning | The id prefix is not in the categories' `id_prefixes` (inherited from ancestors when a class declares none; case-insensitive) |
 | `missing_required` | error | `id` or `category` missing, or a property the data model marks `required` is missing |
+| `invalid_value` / `invalid_type` / `out_of_range` | warning | A node property declared by the data model breaks its `values`, type or bounds (data models only) |
 
 ## Semantics
 

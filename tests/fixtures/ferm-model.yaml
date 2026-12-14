@@ -16,7 +16,8 @@ node_types:
       culture_collection_id: {type: string, required: true}
   Metabolite:
     id_prefixes: [CHEBI]
-    properties: {molecular_weight: float}
+    properties:
+      molecular_weight: {type: float, min: 0, unit: g/mol}   # min/max: numeric bounds
   Acid:
     parents: [Metabolite]
   Food:
@@ -45,7 +46,7 @@ edge_types:
     domain: [Microorganism]
     range: [Food]
     properties:
-      days: integer
+      days: {type: integer, minimum: 0, maximum: 365, unit: days}
   associated_with: {}
 
 examples:                              # OttoKG-only field

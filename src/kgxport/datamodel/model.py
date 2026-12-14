@@ -206,6 +206,9 @@ class PropertyDef:
         required: Whether every instance must set it.
         description: Free-text definition.
         values: Allowed values (an enumeration), empty when unconstrained.
+        unit: Unit the values are expressed in (``"mg"``, ``"years"``, ``"mmHg"``).
+        minimum: Smallest allowed numeric value (inclusive); ``min`` is accepted too.
+        maximum: Largest allowed numeric value (inclusive); ``max`` is accepted too.
     """
 
     name: str
@@ -213,6 +216,9 @@ class PropertyDef:
     required: bool = False
     description: str = ""
     values: List[str] = field(default_factory=list)
+    unit: str = ""
+    minimum: Optional[float] = None
+    maximum: Optional[float] = None
 
     @classmethod
     def coerce(cls, value: Any) -> "PropertyDef":
@@ -227,8 +233,20 @@ class PropertyDef:
         value = _plain(value)
         if not isinstance(value, Mapping):
             value = {"name": str(value)}
+        value = {**value}
+        for short, full in (("min", "minimum"), ("max", "maximum")):
+            if short in value and full not in value:
+                value[full] = value.pop(short)
         known = {f.name for f in fields(cls)}
         data = {k: v for k, v in value.items() if k in known}
+        for bound in ("minimum", "maximum"):
+            if data.get(bound) is not None:
+                try:
+                    data[bound] = float(data[bound])
+                except (TypeError, ValueError):
+                    raise DataModelError(f"property {data.get('name')!r}: {bound} must be a "
+                                         f"number, got {data[bound]!r}") from None
+        data["unit"] = str(data.get("unit") or "").strip()
         data["name"] = str(data.get("name", "")).strip()
         data["type"] = property_type(data.get("type", "string"))
         data["required"] = _truthy(data.get("required", False))
@@ -601,6 +619,17 @@ class DataModel:
         if self.node_types and not any(n.id_prefixes for n in self.node_types):
             out.append("no node type declares id_prefixes, so node ids are not checked "
                        "(invalid_curie_prefix)")
+        for kind, items in (("node type", self.node_types), ("edge type", self.edge_types)):
+            for item in items:
+                for p in item.properties:
+                    where = f"{kind} {item.name!r}, property {p.name!r}"
+                    bounded = p.minimum is not None or p.maximum is not None
+                    if bounded and p.type not in ("integer", "float", "any"):
+                        out.append(f"{where}: minimum/maximum are only checked for integer "
+                                   f"and float values, not {p.type}")
+                    if bounded and None not in (p.minimum, p.maximum) and \
+                            p.minimum > p.maximum:
+                        out.append(f"{where}: minimum {p.minimum:g} > maximum {p.maximum:g}")
         return out
 
     # ------------------------------------------------------------------ lookups
@@ -705,7 +734,8 @@ class DataModel:
 
         def specs(props: Sequence[PropertyDef]) -> Dict[str, PropertySpec]:
             return {p.name: PropertySpec(type=p.type, required=p.required,
-                                         values=tuple(p.values)) for p in props}
+                                         values=tuple(p.values), unit=p.unit,
+                                         minimum=p.minimum, maximum=p.maximum) for p in props}
 
         classes = {n.name: ClassInfo(name=n.name, parents=tuple(n.parents),
                                      id_prefixes=tuple(n.id_prefixes))

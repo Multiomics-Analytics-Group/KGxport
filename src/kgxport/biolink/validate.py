@@ -31,7 +31,7 @@ import re
 import sqlite3
 import tempfile
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import (Any, Dict, Iterable, Iterator, List, Mapping, MutableMapping, Optional,
                     Sequence, Tuple)
 
@@ -95,6 +95,34 @@ def _scalar_conforms(value: Any, type_name: str) -> bool:
         return bool(_DATE_RE.match(text) or (type_name == "datetime"
                                              and _DATETIME_RE.match(text)))
     return True  # string, list, any
+
+
+def _out_of_range(value: Any, spec: PropertySpec) -> bool:
+    """Whether a (possibly multivalued) numeric value falls outside ``minimum``/``maximum``.
+
+    Values that are not numbers are left to the type check.
+
+    Args:
+        value: The property value (a list is checked element-wise).
+        spec: The declaration.
+
+    Returns:
+        True if any element is below ``spec.minimum`` or above ``spec.maximum``.
+    """
+    if spec.minimum is None and spec.maximum is None:
+        return False
+    values = value if isinstance(value, (list, tuple, set, frozenset)) else [value]
+    for v in values:
+        if is_missing(v) or isinstance(v, bool):
+            continue
+        try:
+            x = float(v)
+        except (TypeError, ValueError):
+            continue
+        if (spec.minimum is not None and x < spec.minimum) or \
+                (spec.maximum is not None and x > spec.maximum):
+            return True
+    return False
 
 
 def _value_conforms(value: Any, spec: PropertySpec) -> bool:
@@ -502,7 +530,7 @@ class BiolinkValidator:
                         if prev is None:
                             out[name] = spec
                         elif spec.required and not prev.required:
-                            out[name] = PropertySpec(prev.type, True, prev.values)
+                            out[name] = replace(prev, required=True)
         if len(self._node_specs) < 10_000:
             self._node_specs[classes] = out
         return out
@@ -529,14 +557,14 @@ class BiolinkValidator:
                     if prev is None:
                         out[name] = spec
                     elif spec.required and not prev.required:
-                        out[name] = PropertySpec(prev.type, True, prev.values)
+                        out[name] = replace(prev, required=True)
         if len(self._edge_specs) < 10_000:
             self._edge_specs[key] = out
         return out
 
     @staticmethod
     def _declared_codes(rec: Mapping[str, Any], specs: Mapping[str, PropertySpec]) -> List[str]:
-        """Codes for the declared-property checks (required, enum values, type).
+        """Codes for the declared-property checks (required, enum values, type, range).
 
         Args:
             rec: The record.
@@ -560,7 +588,35 @@ class BiolinkValidator:
                     continue
             if not _value_conforms(val, spec):
                 codes.append(Violation.INVALID_TYPE.value)
+            elif _out_of_range(val, spec):
+                codes.append(Violation.OUT_OF_RANGE.value)
         return codes
+
+    def property_codes(self, rec: Mapping[str, Any], *,
+                       categories: Optional[Iterable[Any]] = None,
+                       predicate: Any = None) -> List[str]:
+        """Check only the properties the data model declares for one record.
+
+        The full record checks (:meth:`node_codes`, :meth:`annotate_edge`) include these. This
+        is for callers that validate attributes on their own, e.g. before records are written.
+
+        Args:
+            rec: The record holding the property values.
+            categories: The node's categories, for a node record.
+            predicate: The edge's predicate, for an edge record.
+
+        Returns:
+            ``missing_required``, ``invalid_value``, ``invalid_type`` and ``out_of_range``
+            codes (empty for Biolink profiles, unknown types, or ``check_properties=False``).
+        """
+        if not self.check_properties:
+            return []
+        if predicate is not None:
+            return self._declared_codes(rec, self.edge_property_specs(predicate))
+        prof = self.profile
+        known = tuple(n for n in (prof.normalize_class(c) for c in to_list(categories))
+                      if n is not None)
+        return self._declared_codes(rec, self.node_property_specs(known)) if known else []
 
     def is_error(self, code: str) -> bool:
         """Whether ``code`` is error-level under this validator's severities.

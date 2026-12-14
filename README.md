@@ -136,8 +136,8 @@ kgxport validate --nodes kg/nodes.tsv --edges kg/edges.tsv --out-dir checked/ --
 
 kgxport checks subsumption, domain/range, ID prefixes and the predicate's triple
 **signatures** (allowed subject/object class pairs, reported as `signature_violation`). It
-also checks the properties each type declares: required properties, allowed values and value
-types. See [docs/data-models.md](docs/data-models.md).
+also checks the attributes (properties) each node and edge type declares: required properties,
+allowed values, value types and numeric ranges. See [docs/data-models.md](docs/data-models.md).
 
 ## Loading
 
